@@ -58,8 +58,7 @@ function setMediaType(type: MediaType | null) {
 }
 
 function cycleColMode() {
-  const modes = [3, 5, 6]
-  colMode.value = modes[(modes.indexOf(colMode.value) + 1) % 3]
+  colMode.value = (colMode.value % 6) + 1
 }
 
 function cardBorderClass(item: MediaItem) {
@@ -231,16 +230,16 @@ onUnmounted(() => {
     </header>
 
     <!-- Scrollable area -->
-    <div ref="scrollRef" class="flex-1 overflow-y-auto px-4 py-4" @scroll="onScroll">
+    <div ref="scrollRef" class="flex-1 overflow-y-auto py-4" :class="{ 'px-4': colMode !== 1 }" @scroll="onScroll">
       <div ref="columnRef" class="flex items-start gap-3">
-        <div v-for="(col, ci) in columns" :key="ci" class="flex-1 flex flex-col gap-3">
+        <div v-for="(col, ci) in columns" :key="ci" class="min-w-0 flex-1 flex flex-col gap-3">
           <div
             v-for="item in col"
             :key="item.id"
             :data-id="item.id"
             :ref="(el: any) => el && observeCard(el as HTMLElement, item.id)"
-            class="rounded-lg overflow-hidden cursor-pointer transition-shadow"
-            :class="cardBorderClass(item)"
+            class="overflow-hidden cursor-pointer transition-shadow"
+            :class="[cardBorderClass(item), { 'rounded-lg': colMode !== 1 }]"
             @click="onCardClick($event, item)"
           >
             <div class="relative">

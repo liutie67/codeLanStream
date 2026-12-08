@@ -36,6 +36,8 @@ const error = ref('')
 const requests = createLatestRequest()
 const showRoots = ref(true)
 const importTask = useImportTask()
+const { activeJob, recentJobs } = importTask
+const historyOpen = ref(false)
 const mediaType = ref<MediaType | null>(null)
 const colMode = ref<ColumnMode>('auto')
 const showRoaming = ref(false)
@@ -384,6 +386,17 @@ watch(importTask.revision, async () => {
         </template>
       </main>
 
+      <div v-if="recentJobs.length && !showRoaming && !showTurbo" class="fixed right-4 z-20 flex flex-col items-end gap-2" :class="activeJob ? 'bottom-16' : 'bottom-4'">
+        <div v-if="historyOpen" class="max-h-72 w-80 max-w-[calc(100vw-2rem)] overflow-auto rounded-xl border border-gray-600 bg-gray-900 p-3 text-white shadow-xl">
+          <p class="mb-2 text-sm font-semibold">最近导入任务</p>
+          <button v-for="item in recentJobs" :key="item.id" class="block w-full rounded-lg p-2 text-left hover:bg-gray-800"
+            @click="historyOpen = false; importTask.track(item)">
+            <span class="block truncate text-xs">{{ item.stats.root_dir }}</span>
+            <span class="text-xs text-gray-400">{{ item.message }} · 已保存 {{ item.stats.added_count }} 项</span>
+          </button>
+        </div>
+        <button class="rounded-full bg-gray-800 px-3 py-1.5 text-xs text-white shadow-lg" :aria-expanded="historyOpen" @click="historyOpen = !historyOpen">导入记录</button>
+      </div>
     </div>
   </div>
   <RoamingView v-if="showRoaming" :folder="selectedFolder" @close="showRoaming = false" />

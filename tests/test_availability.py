@@ -106,6 +106,29 @@ class AvailabilityTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(all(Path(item.file_path).exists() for item in random['items']))
         self.assertEqual(random['total'], 5)
 
+    async def test_feed_search_filters_literal_filenames_before_paginating(self):
+        paths = [
+            '/media/相册/IMG_01.jpg',
+            r'C:\media\相册\img_02.jpg',
+            '/media/img_相册/cover.jpg',
+            '/media/相册/imgX03.jpg',
+        ]
+        async with self.sessions() as db:
+            db.add_all(Media(file_path=path, media_type=MediaType.IMAGE, is_favorited=index != 1)
+                       for index, path in enumerate(paths))
+            await db.commit()
+            params = dict(filename=' img_ ', page_size=1, availability='all', sort='file_path_asc')
+            first = await get_feed(db, **params)
+            second = await get_feed(db, page=2, **params)
+            favorites = await get_feed(db, is_favorited=True, **params)
+            path_search = await get_feed(db, filename='相册/IMG', availability='all')
+
+        self.assertEqual([item.file_path for item in first.items + second.items], paths[:2])
+        self.assertEqual((first.total, second.total, favorites.total), (2, 2, 1))
+        self.assertTrue(first.has_next)
+        self.assertFalse(second.has_next)
+        self.assertEqual(path_search.items, [])
+
     async def test_all_missing_random_ends_without_losing_records(self):
         for index in range(5):
             await self.add(f'{index}.jpg', exists=False)

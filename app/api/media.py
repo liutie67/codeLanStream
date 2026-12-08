@@ -93,6 +93,7 @@ async def feed(
     folder_after: str | None = None,
     sort: FeedSort = "created_desc",
     availability: AvailabilityFilter = "available",
+    filename: str | None = None,
     db: AsyncSession = Depends(get_db),
 ):
     return await bounded(get_feed(
@@ -108,6 +109,7 @@ async def feed(
         folder_after,
         sort,
         availability,
+        filename=filename,
     ))
 
 

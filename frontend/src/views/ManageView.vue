@@ -20,6 +20,8 @@ const requests = createLatestRequest()
 const filterFav = ref(false)
 const filterDel = ref(false)
 const filterDamaged = ref(false)
+const filenameInput = ref('')
+const filename = ref('')
 const selected = ref<Set<string>>(new Set())
 const exportDir = ref('')
 const exportTags = ref<ExportTag[]>(['favorited'])
@@ -29,9 +31,11 @@ const purging = ref(false)
 const purgeFailures = ref<PurgeFailure[]>([])
 const purgeUnprocessedCount = ref(0)
 const loading = ref(false)
+const loadError = ref('')
 const hasMore = ref(true)
 const page = ref(1)
 const currentTotal = ref(0)
+const gridView = ref(false)
 const thumbSize = ref<ThumbSize>('small')
 const previewItem = ref<MediaItem | null>(null)
 const counts = ref({ all: 0, favorited: 0, deleted: 0, damaged: 0 })
@@ -44,6 +48,11 @@ const exportLabelMap: Record<ExportTag, string> = {
   favorited: '已收藏',
   deleted: '已删除',
   damaged: '已损坏',
+}
+const gridColumns: Record<ThumbSize, string> = {
+  small: 'grid-cols-[repeat(auto-fill,minmax(9rem,1fr))]',
+  medium: 'grid-cols-[repeat(auto-fill,minmax(11rem,1fr))]',
+  large: 'grid-cols-[repeat(auto-fill,minmax(14rem,1fr))]',
 }
 
 const thumbClasses = computed(() => {
@@ -67,6 +76,10 @@ const exportSelectionLabel = computed(() => (
     ? exportTags.value.map(tag => exportLabelMap[tag]).join('、')
     : '未选择'
 ))
+
+function getFilename(item: MediaItem) {
+  return item.file_path.split(/[/\\]/).pop() ?? ''
+}
 
 function formatMediaSize(bytes: number) {
   const units = ['KB', 'MB', 'GB']
@@ -101,12 +114,16 @@ async function loadCounts() {
 
 async function loadItems(reset = false) {
   if (!reset && (loading.value || !hasMore.value)) return
+  loadError.value = ''
   if (reset) {
     page.value = 1
     items.value = []
+    currentTotal.value = 0
     hasMore.value = true
   }
-  const params: Parameters<typeof fetchFeed>[0] = { page: page.value, page_size: PAGE_SIZE, availability: availabilityFilter.value }
+  const params: Parameters<typeof fetchFeed>[0] = {
+    page: page.value, page_size: PAGE_SIZE, availability: availabilityFilter.value, filename: filename.value,
+  }
   if (filterFav.value) params.is_favorited = true
   if (filterDel.value) params.is_deleted = true
   if (filterDamaged.value) params.is_damaged = true
@@ -116,8 +133,18 @@ async function loadItems(reset = false) {
     currentTotal.value = res.total
     hasMore.value = res.has_next
     page.value++
-  }, error => { message.value = error instanceof Error ? error.message : '媒体读取失败' }, value => { loading.value = value })
+  }, error => { loadError.value = error instanceof Error ? error.message : '媒体读取失败' }, value => { loading.value = value })
 }
+
+watch(() => filenameInput.value.trim(), (value, _, onCleanup) => {
+  if (value === filename.value) return
+  const timer = setTimeout(() => {
+    filename.value = value
+    selected.value.clear()
+    void loadItems(true)
+  }, 250)
+  onCleanup(() => clearTimeout(timer))
+})
 
 const selectedInvalidIds = computed(() => items.value.filter(item => selected.value.has(item.id) && item.availability !== 'available').map(item => item.id))
 function availabilityChanged() {
@@ -243,19 +270,13 @@ function openPreview(item: MediaItem) {
   previewItem.value = item
 }
 
-// Infinite scroll
-function setupObserver() {
+watch(sentinelRef, sentinel => {
   observer?.disconnect()
+  if (!sentinel) return
   observer = new IntersectionObserver((entries) => {
-    if (entries[0]?.isIntersecting && hasMore.value && !loading.value) {
-      loadItems()
-    }
+    if (entries[0]?.isIntersecting && !loadError.value) void loadItems()
   }, { rootMargin: '200px' })
-  if (sentinelRef.value) observer.observe(sentinelRef.value)
-}
-
-watch(sentinelRef, () => {
-  if (sentinelRef.value) setupObserver()
+  observer.observe(sentinel)
 })
 
 onMounted(async () => {
@@ -352,8 +373,30 @@ watch(useImportTask().revision, () => void Promise.all([loadItems(true), loadCou
         </div>
       </div>
 
+      <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <input
+          v-model="filenameInput"
+          type="search"
+          aria-label="按文件名搜索"
+          placeholder="按文件名搜索…"
+          :class="['w-64 rounded-lg border px-3 py-2 text-sm placeholder-gray-500', isDark ? 'border-gray-700 bg-gray-800' : 'border-gray-300 bg-white']"
+        />
+        <div role="group" aria-label="媒体显示模式" :class="['inline-flex gap-1 rounded-lg border p-0.5 text-xs', isDark ? 'border-gray-700' : 'border-gray-300']">
+          <button
+            @click="gridView = false"
+            :aria-pressed="!gridView"
+            :class="['rounded-md px-3 py-1.5', !gridView ? 'bg-blue-600 text-white' : 'hover:bg-gray-500/20']"
+          >列表</button>
+          <button
+            @click="gridView = true"
+            :aria-pressed="gridView"
+            :class="['rounded-md px-3 py-1.5', gridView ? 'bg-blue-600 text-white' : 'hover:bg-gray-500/20']"
+          >缩略图</button>
+        </div>
+      </div>
+
       <!-- 筛选 + 批量操作 + 缩略图尺寸 -->
-      <div class="flex items-center justify-between mb-4">
+      <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
         <div class="flex flex-wrap items-center gap-2">
           <select v-model="availabilityFilter" @change="availabilityChanged" aria-label="媒体可用状态" class="px-3 py-1 rounded bg-gray-500/20 text-xs">
             <option value="all">全部状态</option><option value="available">可用</option><option value="missing">缺失</option><option value="unavailable">暂不可访问</option>
@@ -394,8 +437,8 @@ watch(useImportTask().revision, () => void Promise.all([loadItems(true), loadCou
           >
             已损坏 ({{ counts.damaged }})
           </button>
-          <span v-if="filterFav || filterDel || filterDamaged" class="text-xs text-gray-500">
-            当前筛选: {{ currentTotal }} 项
+          <span v-if="(filename || filterFav || filterDel || filterDamaged) && !loadError && (!loading || items.length)" class="text-xs text-gray-500">
+            {{ filename ? '搜索结果' : '当前筛选' }}: {{ currentTotal }} 项
           </span>
           <button
             @click="cycleThumbSize"
@@ -417,34 +460,51 @@ watch(useImportTask().revision, () => void Promise.all([loadItems(true), loadCou
         </div>
       </div>
 
-      <!-- 列表 -->
+      <!-- 媒体结果 -->
       <div v-if="items.length === 0 && loading" class="py-12 text-center text-gray-500">加载中...</div>
-      <div v-else-if="items.length === 0" class="py-12 text-center text-gray-500">暂无数据</div>
-      <div v-else :class="['border rounded-xl overflow-hidden', isDark ? 'border-gray-800' : 'border-gray-200']">
+      <div v-else-if="items.length === 0 && !loadError" class="py-12 text-center text-gray-500">{{ filename ? '没有找到匹配的文件' : '暂无数据' }}</div>
+      <div v-if="items.length" :class="gridView ? ['grid gap-3', gridColumns[thumbSize]] : ['divide-y border rounded-xl overflow-hidden', isDark ? 'divide-gray-800 border-gray-800' : 'divide-gray-200 border-gray-200']">
         <div
-          v-for="(item, idx) in items"
+          v-for="item in items"
           :key="item.id"
-          :class="['flex items-center gap-4 px-4 py-3 transition-colors cursor-pointer', isDark ? 'hover:bg-gray-900/50' : 'hover:bg-gray-100', idx > 0 ? (isDark ? 'border-t border-gray-800' : 'border-t border-gray-200') : '']"
+          :class="[
+            'cursor-pointer transition-colors',
+            gridView ? 'relative min-w-0 rounded-xl border p-2' : 'flex items-center gap-4 px-4 py-3',
+            isDark ? 'border-gray-800 hover:bg-gray-900/50' : 'border-gray-200 hover:bg-gray-100',
+            gridView && selected.has(item.id) ? 'ring-2 ring-blue-500' : '',
+          ]"
           @click="openPreview(item)"
         >
           <input
             type="checkbox"
             :checked="selected.has(item.id)"
+            :aria-label="`选择 ${getFilename(item)}`"
             @change="toggleSelect(item.id)"
             @click.stop
             class="w-4 h-4 accent-blue-500 shrink-0"
+            :class="{ 'absolute left-3 top-3 z-10': gridView }"
           />
-          <MediaImage v-if="item.availability === 'available'" :item="item" compact :class="[thumbClasses, 'shrink-0']" @unavailable="onManagedUnavailable" />
-          <div v-else :class="[thumbClasses, 'shrink-0 rounded bg-gray-500/10 flex items-center justify-center text-[10px] text-amber-500']">{{ item.availability === 'missing' ? '原文件缺失' : '暂不可访问' }}</div>
-          <div class="flex-1 min-w-0">
-            <p class="text-sm truncate">{{ item.file_path.split(/[/\\]/).pop() }}</p>
-            <p class="text-xs text-gray-500">{{ item.media_type }} · {{ formatMediaSize(item.size_bytes) }}</p>
+          <div class="min-w-0" :class="gridView ? 'space-y-1.5' : 'flex flex-1 items-center gap-4'">
+            <MediaImage v-if="item.availability === 'available'" :item="item" compact :class="[gridView ? 'aspect-square w-full' : thumbClasses, 'shrink-0']" @unavailable="onManagedUnavailable" />
+            <div v-else :class="[gridView ? 'aspect-square w-full' : thumbClasses, 'shrink-0 rounded bg-gray-500/10 flex items-center justify-center text-[10px] text-amber-500']">{{ item.availability === 'missing' ? '原文件缺失' : '暂不可访问' }}</div>
+            <div class="min-w-0">
+              <button
+                class="block max-w-full cursor-pointer truncate text-sm"
+                :class="{ 'mx-auto': gridView }"
+                :title="getFilename(item)"
+                :aria-label="`预览 ${getFilename(item)}`"
+                @click.stop="openPreview(item)"
+              >{{ getFilename(item) }}</button>
+              <p v-if="!gridView" class="text-xs text-gray-500">{{ item.media_type }} · {{ formatMediaSize(item.size_bytes) }}</p>
+            </div>
           </div>
-          <div class="flex items-center gap-2 shrink-0" @click.stop>
-            <span v-if="item.availability !== 'available'" class="text-xs text-amber-500">{{ item.availability === 'missing' ? '缺失' : '暂不可访问' }}</span>
+          <div v-if="item.is_favorited || item.is_deleted || item.is_damaged || (!gridView && item.availability !== 'available')" class="flex flex-wrap items-center gap-x-2" :class="{ 'mt-1 justify-center': gridView }">
+            <span v-if="!gridView && item.availability !== 'available'" class="text-xs text-amber-500">{{ item.availability === 'missing' ? '缺失' : '暂不可访问' }}</span>
             <span v-if="item.is_favorited" class="text-xs text-pink-400">已收藏</span>
             <span v-if="item.is_deleted" class="text-xs text-red-400">已删除</span>
             <span v-if="item.is_damaged" class="text-xs text-purple-400">已损坏</span>
+          </div>
+          <div class="flex items-center gap-2 shrink-0" :class="{ 'mt-1 justify-center': gridView }" @click.stop>
             <button @click="doToggleFavorite(item.id)" class="p-1 text-gray-500 hover:text-pink-400 transition-colors" :title="item.is_favorited ? '取消收藏' : '收藏'">
               <svg class="w-4 h-4" :fill="item.is_favorited ? 'currentColor' : 'none'" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
                 <path d="M20.84 4.61a5.5 5.5 0 00-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 00-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 000-7.78z" />
@@ -466,7 +526,8 @@ watch(useImportTask().revision, () => void Promise.all([loadItems(true), loadCou
       </div>
 
       <!-- Infinite scroll sentinel -->
-      <div ref="sentinelRef" class="h-1" />
+      <div v-if="hasMore && !loading && !loadError" ref="sentinelRef" class="h-1" />
+      <p v-if="loadError" class="py-4 text-center text-amber-500 text-sm" role="alert">{{ loadError }} <button @click="loadItems()" class="ml-3 text-blue-400">重试</button></p>
       <div v-if="loading && items.length > 0" class="py-4 text-center text-gray-500 text-sm">加载中...</div>
       <div v-if="!hasMore && items.length > 0" class="py-4 text-center text-gray-500 text-xs">已加载全部</div>
     </main>

@@ -1,6 +1,7 @@
 import asyncio
 import logging
 import os
+import re
 import shutil
 import stat
 import uuid
@@ -234,6 +235,7 @@ async def get_feed(
     folder_after: str | None = None,
     sort: FeedSort = "created_desc",
     availability: AvailabilityFilter = "available",
+    filename: str | None = None,
 ) -> FeedResponse:
     query = select(Media)
     count_query = select(func.count(Media.id))
@@ -248,6 +250,12 @@ async def get_feed(
     if folder_after:
         query = query.where(Media.folder.isnot(None), Media.folder > folder_after)
         count_query = count_query.where(Media.folder.isnot(None), Media.folder > folder_after)
+    if filename := (filename or "").strip():
+        # Search only the final path component, including paths imported on Windows.
+        pattern = rf"(?i)(?:^|[/\\])(?=[^/\\]*\Z)[^/\\]*{re.escape(filename)}"
+        filename_filter = Media.file_path.regexp_match(pattern)
+        query = query.where(filename_filter)
+        count_query = count_query.where(filename_filter)
     if is_favorited is not None:
         query = query.where(Media.is_favorited == is_favorited)
         count_query = count_query.where(Media.is_favorited == is_favorited)

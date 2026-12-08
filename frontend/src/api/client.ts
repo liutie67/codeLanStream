@@ -47,6 +47,7 @@ export async function fetchFeed(params: {
   is_deleted?: boolean
   is_damaged?: boolean
   availability?: AvailabilityFilter
+  filename?: string
 }, signal?: AbortSignal): Promise<FeedResponse> {
   const search = new URLSearchParams()
   if (params.page) search.set('page', String(params.page))
@@ -60,6 +61,7 @@ export async function fetchFeed(params: {
   if (params.is_deleted !== undefined) search.set('is_deleted', String(params.is_deleted))
   if (params.is_damaged !== undefined) search.set('is_damaged', String(params.is_damaged))
   if (params.availability) search.set('availability', params.availability)
+  if (params.filename) search.set('filename', params.filename)
 
   return mediaRequest(`/feed?${search}`, { signal })
 }
