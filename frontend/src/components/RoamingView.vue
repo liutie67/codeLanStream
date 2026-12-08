@@ -6,6 +6,7 @@ import { useSwipe, type SwipeDirection } from '../composables/useSwipe'
 import { useThumbnailMode } from '../composables/useThumbnailMode'
 import TypeFilter from './TypeFilter.vue'
 import VideoProgress from './VideoProgress.vue'
+import RoamingControls from './RoamingControls.vue'
 import {
   createDetachedVideoPreloader,
   createPreloadImage,
@@ -330,6 +331,18 @@ function seekVideo(deltaSeconds: number) {
 function setPlaybackRate(rate: number) {
   playbackRate.value = rate
   if (videoEl.value) videoEl.value.playbackRate = rate
+}
+
+function cyclePlaybackRate() {
+  setPlaybackRate((playbackRate.value % 3) + 1)
+}
+
+function toggleFillViewport() {
+  fillViewport.value = !fillViewport.value
+}
+
+function rotateCurrent() {
+  if (current.value) rotation.value = (rotation.value + 90) % 360
 }
 
 function toggleMute() {
@@ -769,10 +782,10 @@ function onKeydown(e: KeyboardEvent) {
     }
   } else if (code === 'KeyA' || code === 'Period' || code === 'NumpadDecimal') {
     e.preventDefault()
-    if (!e.repeat) fillViewport.value = !fillViewport.value
+    if (!e.repeat) toggleFillViewport()
   } else if (code === 'KeyZ') {
     e.preventDefault()
-    if (!e.repeat && current.value) rotation.value = (rotation.value + 90) % 360
+    if (!e.repeat) rotateCurrent()
   } else if (code === 'Space') {
     e.preventDefault()
     toggleVideoPlayback()
@@ -827,10 +840,7 @@ onBeforeUnmount(() => {
 <template>
   <div
     class="fixed inset-0 z-50 text-white overflow-hidden select-none"
-    :style="{
-      touchAction: 'none',
-      background: currentBackground,
-    }"
+    :style="{ background: currentBackground }"
   >
     <!-- Top bar -->
     <header class="absolute top-0 inset-x-0 z-10 flex items-center justify-between px-4 py-3">
@@ -940,7 +950,7 @@ onBeforeUnmount(() => {
     </div>
 
     <!-- Card stack -->
-    <div ref="containerRef" class="absolute inset-0" @click="handleClick">
+    <div ref="containerRef" class="absolute inset-0 touch-none" @click="handleClick">
       <!-- Previous item (above viewport) -->
       <div
         v-if="prevItem"
@@ -1129,10 +1139,26 @@ onBeforeUnmount(() => {
     <!-- Bottom info + progress — desktop: bottom 25vh for large seek target -->
     <div
       v-if="current"
-      class="absolute bottom-0 inset-x-0 z-10 px-4 pb-4 md:h-[25vh] md:flex md:flex-col md:justify-end"
-      @pointerdown.stop @click.stop @touchstart.stop
+      class="absolute bottom-0 inset-x-0 z-10 px-4 pb-4"
+      :class="{ 'md:h-[25vh] md:flex md:flex-col md:justify-end': isDesktop }"
+      @pointerdown.stop @click.stop @touchstart.stop @keydown.enter.stop @keydown.space.stop
     >
-      <VideoProgress v-if="current.media_type === 'video'" :video="currentVideo ? videoEl : null" :tall-bar="isDesktop" />
+      <VideoProgress v-if="current.media_type === 'video'" :video="currentVideo ? videoEl : null" :tall-bar="isDesktop">
+        <template v-if="!isDesktop" #actions>
+          <RoamingControls
+            :filled="fillViewport" :damaged="current.is_damaged" :marking="isLocked"
+            :rate="playbackRate" :video-ready="!!currentVideo"
+            @toggle-fill="toggleFillViewport" @rotate="rotateCurrent"
+            @cycle-rate="cyclePlaybackRate" @mark-damage="markCurrent('damage')"
+          />
+        </template>
+      </VideoProgress>
+      <div v-else-if="!isDesktop" class="mb-1 flex items-center justify-end gap-1">
+        <RoamingControls
+          :filled="fillViewport" :damaged="current.is_damaged" :marking="isLocked"
+          @toggle-fill="toggleFillViewport" @rotate="rotateCurrent" @mark-damage="markCurrent('damage')"
+        />
+      </div>
       <p class="text-sm text-white/60 text-center truncate">{{ current.file_path.split(/[/\\]/).pop() }}</p>
     </div>
   </div>

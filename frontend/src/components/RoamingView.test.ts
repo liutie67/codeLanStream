@@ -1,13 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { createRenderer, nextTick, ref } from 'vue'
+import { createRenderer, nextTick, ref, type SetupContext } from 'vue'
 import type { MediaItem } from '../api/types'
 import type { SwipeDirection } from '../composables/useSwipe'
 
-const api = vi.hoisted(() => ({ random: vi.fn(), recheck: vi.fn(), favorite: vi.fn(), delete: vi.fn() }))
+const api = vi.hoisted(() => ({ random: vi.fn(), recheck: vi.fn(), favorite: vi.fn(), delete: vi.fn(), damage: vi.fn() }))
 const swipe = vi.hoisted(() => vi.fn<(direction: SwipeDirection) => Promise<void>>())
 vi.mock('../api/client', () => ({
   fetchRandom: api.random, fetchFeed: vi.fn(), recheckMedia: api.recheck,
-  toggleFavorite: api.favorite, toggleDelete: api.delete, toggleDamaged: vi.fn(),
+  toggleFavorite: api.favorite, toggleDelete: api.delete, toggleDamaged: api.damage,
   getStreamUrl: (id: string) => `/stream/${id}`,
   getThumbnailUrl: (id: string) => `/thumbnail/${id}`,
   getPreviewUrl: (id: string) => `/preview/${id}`,
@@ -21,7 +21,9 @@ vi.mock('../composables/useSwipe', () => ({
     return { attach: vi.fn(), detach: vi.fn() }
   },
 }))
-vi.mock('./VideoProgress.vue', () => ({ default: { render: () => null } }))
+vi.mock('./VideoProgress.vue', () => ({
+  default: { setup: (_props: unknown, { slots }: SetupContext) => () => slots.actions?.() },
+}))
 vi.mock('../utils/mediaResource', () => ({
   createPreloadImage: vi.fn(), createDetachedVideoPreloader: vi.fn(),
   releaseImageElement: vi.fn(), releaseMediaElement: vi.fn(), updateDetachedVideoPreload: vi.fn(),
@@ -44,10 +46,15 @@ class HostVideo extends HostNode {
   volume = 1
   muted = false
   paused = true
+  playbackRate = 1
   play = vi.fn(async () => {
     this.paused = false
     this.props.onPlay()
   })
+  pause() {
+    this.paused = true
+    this.props.onPause()
+  }
 }
 function insert(node: HostNode, parent: HostNode, anchor: HostNode | null = null) {
   remove(node)
@@ -95,6 +102,7 @@ async function flush() { for (let i = 0; i < 5; i++) await nextTick() }
 function image(id: string) { return all(root).find(node => node.type === 'img' && node.props.src === `/stream/${id}`)! }
 function retry() { return all(root).find(node => node.type === 'button' && node.text === '重试')! }
 function player() { return all(root).find(node => node instanceof HostVideo) as HostVideo }
+function control(label: string) { return all(root).find(node => node.type === 'button' && node.props['aria-label'] === label) }
 async function key(code: string, eventType = 'keydown') {
   listeners.get(eventType)!({ code, key: code, preventDefault: vi.fn(), target: {}, repeat: false })
   await flush()
@@ -114,6 +122,7 @@ beforeEach(() => {
   api.recheck.mockReset().mockImplementation(async ([id]: string[]) => [photo(id)])
   api.favorite.mockReset().mockImplementation(async (id: string) => ({ ...photo(id), is_favorited: true }))
   api.delete.mockReset().mockImplementation(async (id: string) => ({ ...photo(id), is_deleted: true }))
+  api.damage.mockReset().mockImplementation(async (id: string) => ({ ...photo(id), is_damaged: true }))
   storage = new Map()
   vi.stubGlobal('localStorage', { getItem: (key: string) => storage.get(key) ?? null, setItem: storage.set.bind(storage) })
   listeners = new Map()
@@ -256,5 +265,52 @@ describe('roaming video audio', () => {
     expect(video).toMatchObject({ muted: false, volume: 0.6, paused: true })
     video.props.onClick({ stopPropagation: vi.fn() })
     expect(video).toMatchObject({ muted: false, volume: 0.6, paused: false })
+  })
+})
+
+describe('roaming touch controls', () => {
+  beforeEach(() => { Object.assign(window, { ontouchstart: null }) })
+
+  it('enlarges, rotates, and marks images from the touch toolbar', async () => {
+    await mountMedia([photo('a'), photo('b')])
+    expect(control('切换倍速，当前 1 倍')).toBeUndefined()
+    expect(control('播放')).toBeUndefined()
+
+    control('放大画面')!.props.onClick()
+    await flush()
+    expect(image('a').props.class).toContain('w-full h-full')
+    control('还原画面')!.props.onClick()
+    control('顺时针旋转 90°')!.props.onClick()
+    await flush()
+    expect(image('a').props.class).toContain('max-w-full max-h-full')
+    expect(image('a').props.style.transform).toBe('rotate(90deg)')
+
+    control('标记损坏')!.props.onClick()
+    await flush()
+    expect(api.damage).toHaveBeenCalledWith('a')
+    expect(all(root).some(node => node.type === 'p' && node.text === 'b.jpg')).toBe(true)
+    expect(image('b').props.style.transform).toBeUndefined()
+  })
+
+  it('cycles video speed from the touch toolbar and toggles playback from the video', async () => {
+    await mountMedia([clip('a')])
+    const video = player()
+    expect(control('标记损坏')).toBeDefined()
+    expect(control('放大画面')).toBeDefined()
+    expect(control('顺时针旋转 90°')).toBeDefined()
+    for (const [from, to] of [[1, 2], [2, 3], [3, 1]]) {
+      control(`切换倍速，当前 ${from} 倍`)!.props.onClick()
+      await flush()
+      expect(video.playbackRate).toBe(to)
+    }
+
+    expect(control('暂停')).toBeUndefined()
+    video.props.onClick({ stopPropagation: vi.fn() })
+    await flush()
+    expect(video.paused).toBe(true)
+    expect(control('播放')).toBeUndefined()
+    video.props.onClick({ stopPropagation: vi.fn() })
+    await flush()
+    expect(video.paused).toBe(false)
   })
 })

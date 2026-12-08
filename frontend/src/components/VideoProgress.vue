@@ -2,6 +2,7 @@
 import { ref, watch, onUnmounted } from 'vue'
 
 const props = defineProps<{ video: HTMLVideoElement | null; tallBar?: boolean }>()
+const compactButtonClass = 'flex size-9 items-center justify-center border border-white/15 bg-black/45 text-white/90 hover:bg-black/65'
 
 const barRef = ref<HTMLElement>()
 const volBarRef = ref<HTMLElement>()
@@ -128,11 +129,11 @@ onUnmounted(() => cancelAnimationFrame(raf))
 </script>
 
 <template>
-  <div :class="['select-none pt-3', tallBar ? 'flex flex-col flex-1' : '']" style="touch-action: none" @pointerdown.stop @click.stop @touchstart.stop>
+  <div :class="['select-none pt-3', tallBar ? 'flex flex-col flex-1' : '']" @pointerdown.stop @click.stop @touchstart.stop>
     <!-- Progress bar — tall touch target for mobile -->
     <div
       ref="barRef"
-      :class="['relative flex items-center cursor-pointer', tallBar ? 'flex-1' : 'h-10']"
+      :class="['relative flex touch-none items-center cursor-pointer', tallBar ? 'flex-1' : 'h-10']"
       @pointerdown="onProgressDown"
       @pointermove="onProgressMove"
       @pointerup="onUp"
@@ -142,9 +143,10 @@ onUnmounted(() => cancelAnimationFrame(raf))
         <div class="absolute inset-y-0 left-0 bg-white rounded-full" :style="{ width: pct + '%' }" />
       </div>
     </div>
-    <!-- Volume + Time -->
-    <div class="flex items-center gap-2 h-6">
-      <button @click="toggleMute" class="text-white/60 hover:text-white transition-colors shrink-0">
+    <span v-if="$slots.actions" class="mb-1 block text-right text-[10px] text-white/70 tabular-nums">{{ fmt(curTime) }} / {{ fmt(dur) }}</span>
+    <div class="flex items-center" :class="$slots.actions ? 'touch-pan-x gap-1 overflow-x-auto overscroll-x-contain' : 'h-6 gap-2'">
+      <button type="button" @click="toggleMute" :aria-label="muted ? '取消静音' : '静音'"
+        class="shrink-0 transition-colors" :class="$slots.actions ? compactButtonClass : 'text-white/60 hover:text-white'">
         <svg v-if="muted" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
           <path stroke-linecap="round" d="M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z" />
           <path stroke-linecap="round" d="M17 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2" />
@@ -160,7 +162,8 @@ onUnmounted(() => cancelAnimationFrame(raf))
       </button>
       <div
         ref="volBarRef"
-        class="w-16 h-4 flex items-center cursor-pointer shrink-0"
+        class="flex h-4 touch-none cursor-pointer items-center"
+        :class="$slots.actions ? 'min-w-5 max-w-16 flex-1' : 'w-16 shrink-0'"
         @pointerdown="onVolDown"
         @pointermove="onVolMove"
         @pointerup="onUp"
@@ -170,12 +173,16 @@ onUnmounted(() => cancelAnimationFrame(raf))
           <div class="absolute inset-y-0 left-0 bg-white/60 rounded-full" :style="{ width: (muted ? 0 : vol * 100) + '%' }" />
         </div>
       </div>
-      <span class="text-[10px] text-white/40 tabular-nums ml-auto">{{ fmt(curTime) }} / {{ fmt(dur) }}</span>
-      <button @click="goFullscreen" class="text-white/60 hover:text-white transition-colors shrink-0">
-        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-          <path stroke-linecap="round" stroke-linejoin="round" d="M3.75 3.75v4.5m0-4.5h4.5m-4.5 0L9 9M3.75 20.25v-4.5m0 4.5h4.5m-4.5 0L9 15M20.25 3.75h-4.5m4.5 0v4.5m0-4.5L15 9m5.25 11.25h-4.5m4.5 0v-4.5m0 4.5L15 15" />
-        </svg>
-      </button>
+      <div class="ml-auto flex shrink-0 items-center" :class="$slots.actions ? 'gap-1' : 'gap-2'">
+        <slot name="actions" />
+        <span v-if="!$slots.actions" class="text-[10px] text-white/40 tabular-nums">{{ fmt(curTime) }} / {{ fmt(dur) }}</span>
+        <button type="button" @click="goFullscreen" aria-label="切换全屏" class="shrink-0 transition-colors"
+          :class="$slots.actions ? compactButtonClass : 'text-white/60 hover:text-white'">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M3.75 3.75v4.5m0-4.5h4.5m-4.5 0L9 9M3.75 20.25v-4.5m0 4.5h4.5m-4.5 0L9 15M20.25 3.75h-4.5m4.5 0v4.5m0-4.5L15 9m5.25 11.25h-4.5m4.5 0v-4.5m0 4.5L15 15" />
+          </svg>
+        </button>
+      </div>
     </div>
   </div>
 </template>
