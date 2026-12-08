@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
+import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import type { MediaItem, MediaType } from '../api/types'
 import { fetchFeed, fetchRandom, getStreamUrl, getPreviewUrl, getThumbnailUrl, toggleFavorite, toggleDelete, toggleDamaged, recheckMedia } from '../api/client'
 import { useSwipe, type SwipeDirection } from '../composables/useSwipe'
@@ -44,15 +44,15 @@ const folderWrapped = ref(false)
 const PRELOAD_COUNT = 4
 const VIDEO_AUTO_PRELOAD_DISTANCE = 1
 const LOAD_BATCH_SIZE = 20
+const AUDIO_STORAGE_KEY = 'lanstream-roaming-audio'
 
 // Phase: 'idle' = CSS transitions on, 'dragging' = no transitions, 'animating' = transitions on
 const phase = ref<'idle' | 'dragging' | 'animating'>('idle')
 const offsetY = ref(0)
 const offsetX = ref(0)
 const videoEl = ref<HTMLVideoElement | null>(null)
-const isMuted = ref(true)
-const userVolume = ref(0)
 const videoPaused = ref(true)
+let lastSavedAudio: { muted: boolean; volume: number } | undefined
 const lastAction = ref<{ itemId: string; action: MarkAction } | null>(null)
 const pendingKeyAction = ref<MarkAction | null>(null)
 const pendingKeyCode = ref<string | null>(null)
@@ -169,6 +169,11 @@ const prevDisplayUrl = computed(() => getPassiveMediaUrl(prevItem.value))
 const nextDisplayUrl = computed(() => getPassiveMediaUrl(nextItem.value))
 const currentVideoPosterUrl = computed(() => current.value ? getVideoPosterUrl(current.value) : null)
 const currentStreamUrl = computed(() => current.value ? attemptUrl(current.value, getStreamUrl(current.value.id)) : '')
+const currentVideo = computed(() => {
+  const item = current.value
+  if (item?.media_type === 'video' && !retryingMedia.value.has(item.id)) return item
+})
+const currentVideoUrl = computed(() => currentVideo.value ? currentStreamUrl.value : undefined)
 const shortcutGroups = [
   {
     title: '浏览',
@@ -316,7 +321,7 @@ function applyAction(action: MarkAction, item: MediaItem) {
 }
 
 function seekVideo(deltaSeconds: number) {
-  if (!videoEl.value) return
+  if (!currentVideo.value || !videoEl.value) return
   const duration = Number.isFinite(videoEl.value.duration) ? videoEl.value.duration : Infinity
   const nextTime = Math.max(0, Math.min(duration, videoEl.value.currentTime + deltaSeconds))
   videoEl.value.currentTime = nextTime
@@ -328,9 +333,20 @@ function setPlaybackRate(rate: number) {
 }
 
 function toggleMute() {
-  if (!videoEl.value) return
+  if (!currentVideo.value || !videoEl.value) return
   videoEl.value.muted = !videoEl.value.muted
-  isMuted.value = videoEl.value.muted
+}
+
+function playVideo() {
+  if (!currentVideo.value || !videoEl.value) return
+  // A blocked autoplay leaves the selected audio settings in place for a tap.
+  void videoEl.value.play().catch(() => {})
+}
+
+function toggleVideoPlayback() {
+  if (!currentVideo.value || !videoEl.value) return
+  if (videoEl.value.paused) playVideo()
+  else videoEl.value.pause()
 }
 
 async function markCurrent(action: MarkAction) {
@@ -543,7 +559,6 @@ async function retryMedia() {
   } catch {
     if (current.value?.id === item.id) failure.value = '无法读取媒体，请检查硬盘或网络后重试'
   } finally { retryingMedia.value.delete(item.id) }
-  if (item.media_type === 'video' && current.value?.id === item.id) void nextTick(() => videoEl.value?.load())
   schedulePreload()
 }
 
@@ -625,7 +640,6 @@ async function loadFolderModeItems(): Promise<MediaItem[]> {
 }
 
 function resetRoamingItems() {
-  releaseMediaElement(videoEl.value)
   clearPreloadCache()
   failedImages.value.clear()
   mediaAttempts.value = {}
@@ -676,51 +690,53 @@ const feedbackColor = computed(() => {
 
 const feedbackOpacity = computed(() => Math.min(0.5, Math.abs(offsetX.value) / 200))
 
-// Video auto-play + volume persistence
-watch(current, async (item, previousItem) => {
+watch(current, item => {
   failure.value = item?.media_type === 'image' && !getPassiveMediaUrl(item) ? '媒体加载失败，请重试' : ''
-  if (previousItem?.media_type === 'video') {
-    releaseMediaElement(videoEl.value)
-  }
-
-  await nextTick()
-
-  if (!item || current.value?.id !== item.id) {
-    videoPaused.value = true
-    schedulePreload()
-    return
-  }
-
-  if (item.media_type === 'video' && videoEl.value) {
-    releasePreloadForId(item.id)
-    const wantMuted = isMuted.value
-    videoEl.value.muted = true
-    videoEl.value.volume = userVolume.value || 1
-    videoEl.value.playbackRate = playbackRate.value
-    if (thumbMode.value === 'grid') {
-      videoEl.value.pause()
-      videoPaused.value = true
-    } else {
-      setTimeout(() => {
-        if (videoEl.value && !videoEl.value.paused) videoPaused.value = false
-      }, 500)
-      try {
-        await videoEl.value.play()
-        videoEl.value.muted = wantMuted
-        videoPaused.value = false
-      } catch { /* autoplay blocked */ }
-    }
-  } else {
-    videoPaused.value = true
-  }
-  if (currentIndex.value >= items.value.length - 8) loadMore()
+  if (item && currentIndex.value >= items.value.length - 8) void loadMore()
   schedulePreload()
 })
 
-function onVolumeChange() {
+// Keep the player across item changes so audio settings and playback permission
+// follow the video element when its source changes.
+watch(currentVideoUrl, source => {
+  const video = videoEl.value
+  if (!video) return
+  videoPaused.value = true
+  if (!source) {
+    releaseMediaElement(video)
+    return
+  }
+  releasePreloadForId(currentVideo.value?.id)
+  video.playbackRate = playbackRate.value
+  if (thumbMode.value === 'first-frame') playVideo()
+}, { flush: 'post' })
+
+function restoreVideoAudio() {
+  const video = videoEl.value
+  if (!video) return
+  video.muted = true
+  try {
+    const saved = JSON.parse(localStorage.getItem(AUDIO_STORAGE_KEY) ?? 'null') as { muted?: unknown; volume?: unknown } | null
+    if (typeof saved?.volume === 'number' && saved.volume >= 0 && saved.volume <= 1) {
+      video.volume = saved.volume
+    }
+    if (typeof saved?.muted === 'boolean') video.muted = saved.muted
+  } catch { /* Keep the default when browser storage is unavailable or invalid. */ }
+  lastSavedAudio = { muted: video.muted, volume: video.volume }
+}
+
+function saveVideoAudio() {
   if (!videoEl.value) return
-  isMuted.value = videoEl.value.muted
-  userVolume.value = videoEl.value.volume
+  const { muted, volume } = videoEl.value
+  if (muted === lastSavedAudio?.muted && volume === lastSavedAudio.volume) return
+  try {
+    localStorage.setItem(AUDIO_STORAGE_KEY, JSON.stringify({ muted, volume }))
+    lastSavedAudio = { muted, volume }
+  } catch { /* The active video still keeps its audio settings. */ }
+}
+
+function syncVideoPaused() {
+  videoPaused.value = videoEl.value?.paused ?? true
 }
 
 // Click left/right blank area to delete/favorite (desktop only)
@@ -759,7 +775,7 @@ function onKeydown(e: KeyboardEvent) {
     if (!e.repeat && current.value) rotation.value = (rotation.value + 90) % 360
   } else if (code === 'Space') {
     e.preventDefault()
-    if (videoEl.value) videoEl.value.paused ? videoEl.value.play() : videoEl.value.pause()
+    toggleVideoPlayback()
   } else if (e.key === 'Escape') emit('close')
   else if (code === 'ArrowDown' || code === 'KeyS') { e.preventDefault(); handleSwipe('up') }
   else if (code === 'ArrowUp' || code === 'KeyW') { e.preventDefault(); handleSwipe('down') }
@@ -788,19 +804,23 @@ function clearPendingKeyAction() {
 
 onMounted(() => {
   attach()
+  restoreVideoAudio()
   loadMore()
   window.addEventListener('keydown', onKeydown)
   window.addEventListener('keyup', onKeyup)
   window.addEventListener('blur', clearPendingKeyAction)
+  window.addEventListener('pagehide', saveVideoAudio)
 })
 
-onUnmounted(() => {
+onBeforeUnmount(() => {
   detach()
+  saveVideoAudio()
   releaseMediaElement(videoEl.value)
   clearPreloadCache()
   window.removeEventListener('keydown', onKeydown)
   window.removeEventListener('keyup', onKeyup)
   window.removeEventListener('blur', clearPendingKeyAction)
+  window.removeEventListener('pagehide', saveVideoAudio)
 })
 </script>
 
@@ -949,8 +969,7 @@ onUnmounted(() => {
 
       <!-- Current item (centered, follows swipe) -->
       <div
-        v-if="current"
-        :key="current.id"
+        v-show="current"
         class="absolute inset-0 flex items-center justify-center p-4 pt-16 pb-8"
         style="container-type: size"
         :style="{
@@ -958,7 +977,7 @@ onUnmounted(() => {
           transition: hasTransition ? 'transform 200ms ease-out' : 'none',
         }"
       >
-        <template v-if="current.media_type === 'image'">
+        <template v-if="current?.media_type === 'image'">
           <img
             v-if="!retryingMedia.has(current.id) && !failedImages.has(currentStreamUrl)"
             :key="currentStreamUrl"
@@ -970,31 +989,30 @@ onUnmounted(() => {
           <div v-else class="text-white/55">{{ retryingMedia.has(current.id) ? '正在重试…' : '图片加载失败' }}</div>
         </template>
         <video
-          v-else-if="!retryingMedia.has(current.id)"
+          v-show="currentVideo"
           ref="videoEl"
-          :src="currentStreamUrl"
+          :src="currentVideoUrl"
           :poster="currentVideoPosterUrl || undefined"
           preload="auto"
-          muted
           loop
           playsinline
           :class="fillViewport ? 'w-full h-full object-contain rounded-lg' : 'max-w-full max-h-full rounded-lg'"
           :style="rotatedMediaStyle"
-          @click.stop="videoEl && (videoEl.paused ? videoEl.play() : videoEl.pause())"
-          @pause="videoPaused = true"
-          @play="videoPaused = false"
-          @volumechange="onVolumeChange"
-          @error="onMediaError(current)"
+          @click.stop="toggleVideoPlayback"
+          @pause="syncVideoPaused"
+          @play="syncVideoPaused"
+          @volumechange="saveVideoAudio"
+          @error="currentVideo && onMediaError(currentVideo)"
         />
         <div
-          v-if="current.media_type === 'video' && thumbMode === 'grid' && videoPaused && currentVideoPosterUrl"
+          v-if="currentVideo && thumbMode === 'grid' && videoPaused && currentVideoPosterUrl"
           class="absolute inset-0 flex items-center justify-center cursor-pointer p-4 pt-16 pb-8"
-          @click.stop="videoEl && videoEl.play()"
+          @click.stop="playVideo"
         >
           <img
             :key="currentVideoPosterUrl"
             :src="currentVideoPosterUrl"
-            @error="onMediaError(current, $event, currentVideoPosterUrl)"
+            @error="onMediaError(currentVideo, $event, currentVideoPosterUrl)"
             :class="fillViewport ? 'w-full h-full object-contain rounded-lg' : 'max-w-full max-h-full object-contain rounded-lg'"
             :style="rotatedMediaStyle"
           />
@@ -1005,7 +1023,7 @@ onUnmounted(() => {
           </div>
         </div>
         <div
-          v-else-if="current.media_type === 'video' && videoPaused"
+          v-else-if="currentVideo && videoPaused"
           class="absolute inset-0 flex items-center justify-center pointer-events-none"
         >
           <div class="w-20 h-20 rounded-full bg-black/40 flex items-center justify-center">
@@ -1114,7 +1132,7 @@ onUnmounted(() => {
       class="absolute bottom-0 inset-x-0 z-10 px-4 pb-4 md:h-[25vh] md:flex md:flex-col md:justify-end"
       @pointerdown.stop @click.stop @touchstart.stop
     >
-      <VideoProgress v-if="current.media_type === 'video'" :video="videoEl" :tall-bar="isDesktop" />
+      <VideoProgress v-if="current.media_type === 'video'" :video="currentVideo ? videoEl : null" :tall-bar="isDesktop" />
       <p class="text-sm text-white/60 text-center truncate">{{ current.file_path.split(/[/\\]/).pop() }}</p>
     </div>
   </div>

@@ -1,18 +1,27 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createRenderer, nextTick, ref } from 'vue'
 import type { MediaItem } from '../api/types'
+import type { SwipeDirection } from '../composables/useSwipe'
 
-const api = vi.hoisted(() => ({ random: vi.fn(), recheck: vi.fn(), favorite: vi.fn() }))
+const api = vi.hoisted(() => ({ random: vi.fn(), recheck: vi.fn(), favorite: vi.fn(), delete: vi.fn() }))
+const swipe = vi.hoisted(() => vi.fn<(direction: SwipeDirection) => Promise<void>>())
 vi.mock('../api/client', () => ({
   fetchRandom: api.random, fetchFeed: vi.fn(), recheckMedia: api.recheck,
-  toggleFavorite: api.favorite, toggleDelete: vi.fn(), toggleDamaged: vi.fn(),
+  toggleFavorite: api.favorite, toggleDelete: api.delete, toggleDamaged: vi.fn(),
   getStreamUrl: (id: string) => `/stream/${id}`,
   getThumbnailUrl: (id: string) => `/thumbnail/${id}`,
   getPreviewUrl: (id: string) => `/preview/${id}`,
 }))
-vi.mock('../composables/useThumbnailMode', () => ({ useThumbnailMode: () => ({ thumbMode: ref('first-frame') }) }))
+const thumbMode = ref<'first-frame' | 'grid'>('first-frame')
+vi.mock('../composables/useThumbnailMode', () => ({ useThumbnailMode: () => ({ thumbMode }) }))
 vi.mock('../composables/useTheme', () => ({ useTheme: () => ({ isDark: ref(true) }) }))
-vi.mock('../composables/useSwipe', () => ({ useSwipe: () => ({ attach: vi.fn(), detach: vi.fn() }) }))
+vi.mock('../composables/useSwipe', () => ({
+  useSwipe: (_target: unknown, { onSwipe }: { onSwipe: typeof swipe }) => {
+    swipe.mockImplementation(onSwipe)
+    return { attach: vi.fn(), detach: vi.fn() }
+  },
+}))
+vi.mock('./VideoProgress.vue', () => ({ default: { render: () => null } }))
 vi.mock('../utils/mediaResource', () => ({
   createPreloadImage: vi.fn(), createDetachedVideoPreloader: vi.fn(),
   releaseImageElement: vi.fn(), releaseMediaElement: vi.fn(), updateDetachedVideoPreload: vi.fn(),
@@ -31,6 +40,15 @@ class HostNode {
   constructor(type: string, text = '') { this.type = type; this.text = text }
   getAttribute(name: string) { return this.props[name] ?? null }
 }
+class HostVideo extends HostNode {
+  volume = 1
+  muted = false
+  paused = true
+  play = vi.fn(async () => {
+    this.paused = false
+    this.props.onPlay()
+  })
+}
 function insert(node: HostNode, parent: HostNode, anchor: HostNode | null = null) {
   remove(node)
   const index = anchor ? parent.children.indexOf(anchor) : -1
@@ -42,11 +60,14 @@ function remove(node: HostNode) {
   node.parent = null
 }
 const renderer = createRenderer<HostNode, HostNode>({
-  insert, remove, createElement: tag => new HostNode(tag),
+  insert, remove, createElement: tag => tag === 'video' ? new HostVideo(tag) : new HostNode(tag),
   createText: text => new HostNode('text', text), createComment: text => new HostNode('comment', text),
   setText: (node, text) => { node.text = text },
   setElementText: (node, text) => { node.text = text; node.children = [] },
-  patchProp: (node, key, _old, value) => { node.props[key] = value },
+  patchProp: (node, key, _old, value) => {
+    node.props[key] = value
+    if (node instanceof HostVideo && key === 'src') node.paused = true
+  },
   parentNode: node => node.parent,
   nextSibling: node => node.parent?.children[node.parent.children.indexOf(node) + 1] || null,
   insertStaticContent: (content, parent, anchor) => {
@@ -63,24 +84,38 @@ function photo(id: string): MediaItem {
     is_damaged: false, availability: 'available', availability_checked_at: null,
     created_at: '' }
 }
-const rows = [photo('a'), photo('b'), photo('c')]
+function clip(id: string): MediaItem {
+  return { ...photo(id), file_path: `/photos/${id}.mp4`, media_type: 'video', duration: 3 }
+}
 let root: HostNode
 let app: ReturnType<typeof renderer.createApp>
 let listeners: Map<string, (event: any) => void>
+let storage: Map<string, string>
 async function flush() { for (let i = 0; i < 5; i++) await nextTick() }
 function image(id: string) { return all(root).find(node => node.type === 'img' && node.props.src === `/stream/${id}`)! }
 function retry() { return all(root).find(node => node.type === 'button' && node.text === '重试')! }
+function player() { return all(root).find(node => node instanceof HostVideo) as HostVideo }
 async function key(code: string, eventType = 'keydown') {
   listeners.get(eventType)!({ code, key: code, preventDefault: vi.fn(), target: {}, repeat: false })
   await flush()
   await vi.advanceTimersByTimeAsync(210)
   await flush()
 }
-beforeEach(async () => {
-  vi.useFakeTimers()
+async function mountMedia(rows: MediaItem[]) {
   api.random.mockReset().mockResolvedValue({ items: rows, total: rows.length })
+  root = new HostNode('root')
+  app = renderer.createApp(RoamingView)
+  app.mount(root)
+  await flush()
+}
+beforeEach(() => {
+  vi.useFakeTimers()
+  thumbMode.value = 'first-frame'
   api.recheck.mockReset().mockImplementation(async ([id]: string[]) => [photo(id)])
   api.favorite.mockReset().mockImplementation(async (id: string) => ({ ...photo(id), is_favorited: true }))
+  api.delete.mockReset().mockImplementation(async (id: string) => ({ ...photo(id), is_deleted: true }))
+  storage = new Map()
+  vi.stubGlobal('localStorage', { getItem: (key: string) => storage.get(key) ?? null, setItem: storage.set.bind(storage) })
   listeners = new Map()
   vi.stubGlobal('window', { innerHeight: 800, innerWidth: 1200, setTimeout: vi.fn(),
     addEventListener: (type: string, listener: (event: any) => void) => listeners.set(type, listener),
@@ -88,14 +123,12 @@ beforeEach(async () => {
   vi.stubGlobal('HTMLElement', HostNode)
   vi.stubGlobal('HTMLImageElement', HostNode)
   vi.stubGlobal('requestAnimationFrame', (callback: () => void) => callback())
-  root = new HostNode('root')
-  app = renderer.createApp(RoamingView)
-  app.mount(root)
-  await flush()
 })
 afterEach(() => { app.unmount(); vi.useRealTimers(); vi.unstubAllGlobals() })
 
 describe('roaming image failures', () => {
+  beforeEach(() => mountMedia([photo('a'), photo('b'), photo('c')]))
+
   it('retries only the current image and retains the previous and next items', async () => {
     await key('KeyS')
     const failed = image('b')
@@ -157,5 +190,71 @@ describe('roaming image failures', () => {
     expect(all(root).find(node => node.props.src === '/stream/a?retry=1')).toBeDefined()
     expect(image('b')).toBeDefined()
     expect(api.random).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('roaming video audio', () => {
+  it('keeps the same audio across swipes, images, favorites, and deletion marks', async () => {
+    await mountMedia([clip('a'), clip('b'), photo('c'), clip('d'), clip('e')])
+    const video = player()
+    expect(video).toMatchObject({ muted: true, volume: 1 })
+    expect(video.play).toHaveBeenCalledTimes(1)
+    video.muted = false
+    video.volume = 0.35
+    video.props.onVolumechange()
+
+    const next = swipe('up')
+    await vi.advanceTimersByTimeAsync(210)
+    await next
+    expect(video.props.src).toBe('/stream/b')
+    await swipe('right')
+    await flush()
+    expect(video.props.src).toBeUndefined()
+    expect(api.favorite).toHaveBeenCalledWith('b')
+    await key('KeyS')
+    expect(video.props.src).toBe('/stream/d')
+    await key('KeyD')
+    await key('KeyD', 'keyup')
+
+    expect(api.delete).toHaveBeenCalledWith('d')
+    expect(player()).toBe(video)
+    expect(video.props.src).toBe('/stream/e')
+    expect(video).toMatchObject({ muted: false, volume: 0.35 })
+    expect(video.play).toHaveBeenCalledTimes(4)
+  })
+
+  it('restores zero volume on re-entry and keeps preview videos paused until clicked', async () => {
+    await mountMedia([clip('a')])
+    const first = player()
+    first.volume = 0
+    app.unmount()
+
+    thumbMode.value = 'grid'
+    await mountMedia([clip('a'), clip('b')])
+    const video = player()
+    expect(video).toMatchObject({ muted: true, volume: 0, paused: true })
+    expect(video.play).not.toHaveBeenCalled()
+    video.props.onClick({ stopPropagation: vi.fn() })
+    expect(video.play).toHaveBeenCalledTimes(1)
+
+    await key('KeyS')
+    expect(video.props.src).toBe('/stream/b')
+    expect(video).toMatchObject({ muted: true, volume: 0, paused: true })
+    expect(video.play).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps the requested sound when the browser blocks autoplay', async () => {
+    await mountMedia([clip('a'), clip('b')])
+    const video = player()
+    video.muted = false
+    video.volume = 0.6
+    video.props.onVolumechange()
+    video.play.mockRejectedValueOnce(new DOMException('Autoplay blocked', 'NotAllowedError'))
+
+    await key('KeyS')
+    expect(video.props.src).toBe('/stream/b')
+    expect(video).toMatchObject({ muted: false, volume: 0.6, paused: true })
+    video.props.onClick({ stopPropagation: vi.fn() })
+    expect(video).toMatchObject({ muted: false, volume: 0.6, paused: false })
   })
 })
