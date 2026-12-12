@@ -325,19 +325,19 @@ watch(useImportTask().revision, () => void Promise.all([loadItems(true), loadCou
       <AvailabilityPanel :selected-ids="[...selected]" :invalid-ids="selectedInvalidIds" @changed="availabilityChanged" />
 
       <!-- 操作栏 -->
-      <div class="flex flex-wrap items-center gap-3 mb-6">
+      <div class="mb-6 flex items-center gap-3">
         <button
           @click="doPurge"
           :disabled="purging"
-          class="px-4 py-2 bg-red-600/20 text-red-400 border border-red-600/30 rounded-lg text-sm hover:bg-red-600/30 transition-colors disabled:opacity-50 disabled:cursor-wait"
+          class="shrink-0 whitespace-nowrap px-4 py-2 bg-red-600/20 text-red-400 border border-red-600/30 rounded-lg text-sm hover:bg-red-600/30 transition-colors disabled:opacity-50 disabled:cursor-wait"
         >
           {{ purging ? '清理中...' : `一键清理已删除 (${counts.deleted})` }}
         </button>
-        <div class="relative flex items-center gap-2">
+        <div class="relative flex shrink-0 items-center gap-2">
           <input
             v-model="exportDir"
             placeholder="导出到目录..."
-            :class="['px-3 py-2 border rounded-lg text-sm placeholder-gray-500 w-64', isDark ? 'bg-gray-800 border-gray-700 text-white' : 'bg-white border-gray-300 text-gray-900']"
+            :class="['w-36 rounded-lg border px-3 py-2 text-sm placeholder-gray-500 lg:w-64', isDark ? 'bg-gray-800 border-gray-700 text-white' : 'bg-white border-gray-300 text-gray-900']"
           />
           <button
             @click="showExportOptions = !showExportOptions"
@@ -371,17 +371,14 @@ watch(useImportTask().revision, () => void Promise.all([loadItems(true), loadCou
             </button>
           </div>
         </div>
-      </div>
-
-      <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
         <input
           v-model="filenameInput"
           type="search"
           aria-label="按文件名搜索"
           placeholder="按文件名搜索…"
-          :class="['w-64 rounded-lg border px-3 py-2 text-sm placeholder-gray-500', isDark ? 'border-gray-700 bg-gray-800' : 'border-gray-300 bg-white']"
+          :class="['min-w-0 max-w-64 flex-1 rounded-lg border px-3 py-2 text-sm placeholder-gray-500', isDark ? 'border-gray-700 bg-gray-800' : 'border-gray-300 bg-white']"
         />
-        <div role="group" aria-label="媒体显示模式" :class="['inline-flex gap-1 rounded-lg border p-0.5 text-xs', isDark ? 'border-gray-700' : 'border-gray-300']">
+        <div role="group" aria-label="媒体显示模式" :class="['ml-auto inline-flex shrink-0 gap-1 whitespace-nowrap rounded-lg border p-0.5 text-xs', isDark ? 'border-gray-700' : 'border-gray-300']">
           <button
             @click="gridView = false"
             :aria-pressed="!gridView"

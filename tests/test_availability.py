@@ -70,6 +70,27 @@ class AvailabilityTests(unittest.IsolatedAsyncioTestCase):
             return jobs.get_check_job(job_id)
         return await asyncio.wait_for(wait(), 10)
 
+    async def test_folder_cursor_survives_marking_and_wraps_before_start(self):
+        earlier = await self.add('early.jpg', folder=self.source / 'A')
+        start = self.source / 'B'
+        first = await self.add('1.jpg', folder=start)
+        second = await self.add('2.jpg', folder=start)
+        await self.add('3.jpg', folder=start, is_damaged=True)
+        later = await self.add('last.jpg', folder=self.source / 'C')
+        filters = dict(sort='file_path_asc', is_favorited=False, is_deleted=False, is_damaged=False)
+        async with self.sessions() as db:
+            page = await get_feed(db, folder_from=str(start), page_size=1, **filters)
+            self.assertTrue(page.has_next)
+            self.assertEqual(page.items[0].id, first)
+            row = await db.get(Media, first)
+            row.is_favorited = True
+            await db.commit()
+            rest = await get_feed(db, folder_from=str(start), after_path=page.items[0].file_path,
+                                  after_id=first, **filters)
+            self.assertEqual([item.id for item in rest.items], [second, later])
+            wrapped = await get_feed(db, folder_before=str(start), **filters)
+            self.assertEqual([item.id for item in wrapped.items], [earlier])
+
     async def test_removed_subdirectory_hides_media_preserves_classification(self):
         folder = self.source / 'removed'
         media_id = await self.add('photo.jpg', folder=folder, is_favorited=True, is_deleted=True, is_damaged=True)

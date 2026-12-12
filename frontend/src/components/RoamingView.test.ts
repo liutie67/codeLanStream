@@ -3,10 +3,10 @@ import { createRenderer, nextTick, ref, type SetupContext } from 'vue'
 import type { MediaItem } from '../api/types'
 import type { SwipeDirection } from '../composables/useSwipe'
 
-const api = vi.hoisted(() => ({ random: vi.fn(), recheck: vi.fn(), favorite: vi.fn(), delete: vi.fn(), damage: vi.fn() }))
+const api = vi.hoisted(() => ({ feed: vi.fn(), random: vi.fn(), recheck: vi.fn(), favorite: vi.fn(), delete: vi.fn(), damage: vi.fn() }))
 const swipe = vi.hoisted(() => vi.fn<(direction: SwipeDirection) => Promise<void>>())
 vi.mock('../api/client', () => ({
-  fetchRandom: api.random, fetchFeed: vi.fn(), recheckMedia: api.recheck,
+  fetchRandom: api.random, fetchFeed: api.feed, recheckMedia: api.recheck,
   toggleFavorite: api.favorite, toggleDelete: api.delete, toggleDamaged: api.damage,
   getStreamUrl: (id: string) => `/stream/${id}`,
   getThumbnailUrl: (id: string) => `/thumbnail/${id}`,
@@ -109,10 +109,10 @@ async function key(code: string, eventType = 'keydown') {
   await vi.advanceTimersByTimeAsync(210)
   await flush()
 }
-async function mountMedia(rows: MediaItem[]) {
+async function mountMedia(rows: MediaItem[], folder?: string) {
   api.random.mockReset().mockResolvedValue({ items: rows, total: rows.length })
   root = new HostNode('root')
-  app = renderer.createApp(RoamingView)
+  app = renderer.createApp(RoamingView, { folder })
   app.mount(root)
   await flush()
 }
@@ -134,6 +134,34 @@ beforeEach(() => {
   vi.stubGlobal('requestAnimationFrame', (callback: () => void) => callback())
 })
 afterEach(() => { app.unmount(); vi.useRealTimers(); vi.unstubAllGlobals() })
+
+describe('folder roaming', () => {
+  it('wraps before the starting folder and revisits skipped files until marked', async () => {
+    api.feed.mockReset()
+      .mockResolvedValueOnce({ items: [photo('b'), { ...photo('c'), folder: '/videos' }], has_next: false })
+      .mockResolvedValueOnce({ items: [{ ...photo('a'), folder: '/archive' }], has_next: false })
+    await mountMedia([], '/photos')
+    const filename = () => all(root).find(node => node.type === 'p')?.text
+    expect(filename()).toBe('b.jpg')
+    await key('KeyS')
+    expect(filename()).toBe('c.jpg')
+    await swipe('right')
+    expect(filename()).toBe('a.jpg')
+    await swipe('left')
+    expect(filename()).toBe('b.jpg')
+    api.favorite.mockRejectedValueOnce(new Error('offline'))
+    await swipe('right')
+    expect(filename()).toBe('b.jpg')
+    await swipe('right')
+    await flush()
+    expect(all(root).some(node => node.text === '已无待标记媒体')).toBe(true)
+    expect(api.feed.mock.calls[0]?.[0]).toMatchObject({
+      folder_from: '/photos', is_damaged: false, is_favorited: false, is_deleted: false,
+    })
+    expect(api.feed.mock.calls[1]?.[0]).toMatchObject({ folder_before: '/photos' })
+    expect(api.feed).toHaveBeenCalledTimes(2)
+  })
+})
 
 describe('roaming image failures', () => {
   beforeEach(() => mountMedia([photo('a'), photo('b'), photo('c')]))

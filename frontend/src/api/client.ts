@@ -42,6 +42,10 @@ export async function fetchFeed(params: {
   folder?: string
   folder_exact?: boolean
   folder_after?: string
+  folder_from?: string
+  folder_before?: string
+  after_path?: string
+  after_id?: string
   sort?: 'created_desc' | 'file_path_asc' | 'size_desc'
   is_favorited?: boolean
   is_deleted?: boolean
@@ -56,6 +60,10 @@ export async function fetchFeed(params: {
   if (params.folder) search.set('folder', params.folder)
   if (params.folder_exact !== undefined) search.set('folder_exact', String(params.folder_exact))
   if (params.folder_after) search.set('folder_after', params.folder_after)
+  if (params.folder_from !== undefined) search.set('folder_from', params.folder_from)
+  if (params.folder_before !== undefined) search.set('folder_before', params.folder_before)
+  if (params.after_path !== undefined) search.set('after_path', params.after_path)
+  if (params.after_id !== undefined) search.set('after_id', params.after_id)
   if (params.sort) search.set('sort', params.sort)
   if (params.is_favorited !== undefined) search.set('is_favorited', String(params.is_favorited))
   if (params.is_deleted !== undefined) search.set('is_deleted', String(params.is_deleted))
@@ -114,18 +122,15 @@ export function getPreviewUrl(mediaId: string): string {
 }
 
 export async function toggleFavorite(id: string): Promise<MediaItem> {
-  const res = await fetch(`${API_BASE}/${id}/favorite`, { method: 'POST' })
-  return res.json()
+  return mediaRequest(`/${id}/favorite`, { method: 'POST' })
 }
 
 export async function toggleDelete(id: string): Promise<MediaItem> {
-  const res = await fetch(`${API_BASE}/${id}/delete`, { method: 'POST' })
-  return res.json()
+  return mediaRequest(`/${id}/delete`, { method: 'POST' })
 }
 
 export async function toggleDamaged(id: string): Promise<MediaItem> {
-  const res = await fetch(`${API_BASE}/${id}/damage`, { method: 'POST' })
-  return res.json()
+  return mediaRequest(`/${id}/damage`, { method: 'POST' })
 }
 
 export async function purgeDeleted(): Promise<PurgeResponse> {

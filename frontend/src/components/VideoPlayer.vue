@@ -2,11 +2,13 @@
 import type { MediaItem } from '../api/types'
 import { getStreamUrl, recheckMedia } from '../api/client'
 import { ref, watch, onMounted, onUnmounted } from 'vue'
+import { useTheme } from '../composables/useTheme'
 import VideoProgress from './VideoProgress.vue'
 import { releaseMediaElement } from '../utils/mediaResource'
 
 const props = defineProps<{ item: MediaItem }>()
 const emit = defineEmits<{ close: []; unavailable: [id: string] }>()
+const { isDark } = useTheme()
 const failure = ref('')
 const retryKey = ref(0)
 const videoEl = ref<HTMLVideoElement | null>(null)
@@ -56,17 +58,19 @@ onUnmounted(() => {
 
 <template>
   <div
-    class="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4"
+    class="fixed inset-0 z-50 flex items-center justify-center p-4"
+    :class="isDark ? 'bg-black text-white' : 'bg-white text-gray-900'"
     @click="onBackdropClick"
   >
     <button
       @click="closePlayer"
-      class="fixed top-4 right-4 text-white/70 hover:text-white text-3xl z-10"
+      class="fixed top-4 right-4 text-3xl opacity-70 hover:opacity-100 z-10"
+      aria-label="关闭预览"
     >
       &times;
     </button>
-    <div v-if="failure" class="text-gray-300 text-center" role="alert">
-      <p>{{ failure }}</p><button @click.stop="retry" class="mt-4 text-blue-400">重试</button>
+    <div v-if="failure" class="text-center" role="alert">
+      <p>{{ failure }}</p><button @click.stop="retry" class="mt-4" :class="isDark ? 'text-blue-400' : 'text-blue-700'">重试</button>
     </div>
     <template v-else-if="item.media_type === 'video'">
       <div class="relative max-w-full max-h-[calc(100vh-2rem)]">

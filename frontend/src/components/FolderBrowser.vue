@@ -44,8 +44,9 @@ const showRoaming = ref(false)
 const showTurbo = ref(false)
 const selectedFolder = computed(() => {
   if (showRoots.value) return ''
-  const subdir = currentPath.value.slice(1).join('/')
-  return subdir ? `${currentRoot.value.replace(/\/$/, '')}/${subdir}` : currentRoot.value
+  const separator = currentRoot.value.includes('\\') ? '\\' : '/'
+  const subdir = currentPath.value.slice(1).join(separator)
+  return subdir ? currentRoot.value.replace(/[/\\]$/, '') + separator + subdir : currentRoot.value
 })
 
 const thumbModeTitle = computed(() => (
@@ -210,7 +211,7 @@ watch(importTask.revision, async () => {
                 @click="showRoaming = true"
                 :disabled="loading || !!error || !items.length"
                 :class="['w-8 h-8 flex items-center justify-center rounded-full transition-colors shrink-0', isDark ? 'bg-gray-800 text-blue-400 hover:bg-gray-700' : 'bg-gray-200 text-gray-600 hover:bg-gray-300']"
-                title="漫游当前文件夹（不含子文件夹）"
+                title="从当前文件夹开始连续漫游全库"
                 aria-label="漫游当前文件夹"
               >
                 <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">

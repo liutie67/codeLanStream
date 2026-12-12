@@ -94,6 +94,10 @@ async def feed(
     sort: FeedSort = "created_desc",
     availability: AvailabilityFilter = "available",
     filename: str | None = None,
+    folder_from: str | None = None,
+    folder_before: str | None = None,
+    after_path: str | None = None,
+    after_id: str | None = None,
     db: AsyncSession = Depends(get_db),
 ):
     return await bounded(get_feed(
@@ -110,6 +114,10 @@ async def feed(
         sort,
         availability,
         filename=filename,
+        folder_from=folder_from,
+        folder_before=folder_before,
+        after_path=after_path,
+        after_id=after_id,
     ))
 
 

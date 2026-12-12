@@ -3,6 +3,7 @@ import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import type { MediaItem, MediaType } from '../api/types'
 import { fetchFeed, fetchRandom, getStreamUrl, getPreviewUrl, getThumbnailUrl, toggleFavorite, toggleDelete, toggleDamaged, recheckMedia } from '../api/client'
 import { useSwipe, type SwipeDirection } from '../composables/useSwipe'
+import { useTheme } from '../composables/useTheme'
 import { useThumbnailMode } from '../composables/useThumbnailMode'
 import TypeFilter from './TypeFilter.vue'
 import VideoProgress from './VideoProgress.vue'
@@ -18,6 +19,7 @@ import {
 const emit = defineEmits<{ close: [] }>()
 const props = defineProps<{ folder?: string }>()
 
+const { isDark } = useTheme()
 const { thumbMode } = useThumbnailMode()
 type MarkAction = 'favorite' | 'delete' | 'damage'
 type BrowseMode = 'random' | 'folder' | 'size'
@@ -26,9 +28,10 @@ const items = ref<MediaItem[]>([])
 const currentIndex = ref(0)
 const loadedIds = ref<Set<string>>(new Set())
 const mediaType = ref<MediaType | null>(null)
-const hideMarked = ref(false)
+const hideMarked = ref(!!props.folder)
 const loading = ref(false)
 const failure = ref('')
+const actionFailure = ref('')
 const failedImages = ref(new Set<string>())
 const mediaAttempts = ref<Record<string, number>>({})
 const checkingMedia = new Set<string>()
@@ -36,12 +39,14 @@ const retryingMedia = ref(new Set<string>())
 const batchFailure = ref(false)
 const hasMore = ref(true)
 const isLocked = ref(false)
-const browseMode = ref<BrowseMode>('random')
+const browseMode = ref<BrowseMode>(props.folder ? 'folder' : 'random')
 const orderedPage = ref(1)
-const folderAnchor = ref<string | null>(null)
-const folderAfter = ref<string | null>(null)
-const folderStart = ref<string | null>(null)
-const folderWrapped = ref(false)
+let startFolder = props.folder
+let folderCursor: MediaItem | undefined
+let folderWrapped = false
+let session = 0
+let loadController: AbortController | undefined
+let loadRequest: Promise<void> | undefined
 const PRELOAD_COUNT = 4
 const VIDEO_AUTO_PRELOAD_DISTANCE = 1
 const LOAD_BATCH_SIZE = 20
@@ -74,7 +79,7 @@ const preloadWindowItems = computed(() => {
 const containerRef = ref<HTMLElement>()
 const browseModes: Array<{ mode: BrowseMode; label: string; title: string }> = [
   { mode: 'random', label: '随机', title: '当前: 随机刷取，点击切换到同文件夹连续' },
-  { mode: 'folder', label: '文件夹', title: '当前: 同文件夹连续，点击切换到按大小倒序' },
+  { mode: 'folder', label: '文件夹', title: '当前: 按文件夹连续浏览，点击切换到按大小倒序' },
   { mode: 'size', label: '大小', title: '当前: 按大小从大到小，点击切换到随机' },
 ]
 
@@ -96,18 +101,17 @@ const rotatedMediaStyle = computed(() => {
 const currentBrowseMode = computed(() => (
   browseModes.find(item => item.mode === browseMode.value) || browseModes[0]
 ))
-const browseModeTitle = computed(() => props.folder && browseMode.value === 'folder'
-  ? '当前: 当前文件夹按文件名连续浏览，点击切换到按大小倒序'
-  : currentBrowseMode.value.title)
-const currentBackground = computed(() => {
-  if (!current.value) return 'black'
-  if (current.value.is_damaged) return 'rgba(168,85,247,1)'
+const toolbarButtonClass = computed(() => isDark.value
+  ? 'bg-white/10 text-white/80 hover:bg-white/20 hover:text-white'
+  : 'bg-gray-100 text-gray-700 hover:bg-gray-200 hover:text-gray-950')
+const markBackground = computed(() => {
+  if (!current.value) return
+  if (current.value.is_damaged) return 'rgb(168,85,247)'
   if (current.value.is_deleted && current.value.is_favorited) {
-    return 'linear-gradient(to right, rgba(239,68,68,1) 50%, rgba(234,179,8,1) 50%)'
+    return 'linear-gradient(to right, rgb(239,68,68) 50%, rgb(234,179,8) 50%)'
   }
-  if (current.value.is_deleted) return 'rgba(239,68,68,1)'
-  if (current.value.is_favorited) return 'rgba(234,179,8,1)'
-  return 'black'
+  if (current.value.is_deleted) return 'rgb(239,68,68)'
+  if (current.value.is_favorited) return 'rgb(234,179,8)'
 })
 const keyActionColor = computed(() => {
   if (pendingKeyAction.value === 'favorite') return 'rgb(234,179,8)'
@@ -313,12 +317,19 @@ function actionFromCode(code: string): MarkAction | null {
   return null
 }
 
-function applyAction(action: MarkAction, item: MediaItem) {
-  lastAction.value = { itemId: item.id, action }
-  toggleByAction(action, item.id).then(updated => {
-    const idx = items.value.findIndex(i => i.id === updated.id)
-    if (idx !== -1) items.value[idx] = updated
-  }).catch(() => {})
+async function updateMark(action: MarkAction, id: string): Promise<boolean> {
+  const activeSession = session
+  actionFailure.value = ''
+  try {
+    const updated = await toggleByAction(action, id)
+    if (session !== activeSession) return false
+    const index = items.value.findIndex(item => item.id === id)
+    if (index !== -1) items.value[index] = updated
+    return true
+  } catch {
+    if (session === activeSession) actionFailure.value = '标记保存失败，请重试标记'
+    return false
+  }
 }
 
 function seekVideo(deltaSeconds: number) {
@@ -364,15 +375,28 @@ function toggleVideoPlayback() {
 
 async function markCurrent(action: MarkAction) {
   if (isLocked.value || !current.value) return
+  const activeSession = session
+  const itemId = current.value.id
   isLocked.value = true
-  applyAction(action, current.value)
-  phase.value = 'dragging'
-  offsetX.value = 0
-  offsetY.value = 0
-  currentIndex.value++
-  await new Promise(r => requestAnimationFrame(r))
-  phase.value = 'idle'
-  isLocked.value = false
+  try {
+    phase.value = 'dragging'
+    offsetX.value = 0
+    offsetY.value = 0
+    const saved = updateMark(action, itemId)
+    if (browseMode.value === 'folder' && !(await saved)) return
+    if (session !== activeSession || current.value?.id !== itemId) return
+    lastAction.value = { itemId, action }
+    currentIndex.value++
+    if (!current.value && hasMore.value) await loadMore()
+    if (session !== activeSession) return
+    revisitUnmarked()
+    await new Promise(r => requestAnimationFrame(r))
+  } finally {
+    if (session === activeSession) {
+      phase.value = 'idle'
+      isLocked.value = false
+    }
+  }
 }
 
 const { attach, detach } = useSwipe(containerRef, {
@@ -394,6 +418,11 @@ const { attach, detach } = useSwipe(containerRef, {
 
 async function handleSwipe(direction: SwipeDirection) {
   if (isLocked.value) return
+  if (direction === 'right' || direction === 'left') {
+    await markCurrent(direction === 'right' ? 'favorite' : 'delete')
+    return
+  }
+  const activeSession = session
   isLocked.value = true
   phase.value = 'animating'
 
@@ -403,9 +432,15 @@ async function handleSwipe(direction: SwipeDirection) {
   if (direction === 'up') {
     // Confirm last action (no longer undoable)
     lastAction.value = null
+    actionFailure.value = ''
     if (currentIndex.value >= items.value.length - 1) {
       if (hasMore.value) await loadMore()
+      if (session !== activeSession) return
       if (currentIndex.value >= items.value.length - 1) {
+        if (browseMode.value === 'folder' && !hasMore.value && current.value) {
+          currentIndex.value++
+          revisitUnmarked()
+        }
         offsetY.value = 0
         setTimeout(() => { phase.value = 'idle'; isLocked.value = false }, dur)
         return
@@ -421,28 +456,24 @@ async function handleSwipe(direction: SwipeDirection) {
     // Undo last action when going back
     if (lastAction.value) {
       const { itemId, action } = lastAction.value
+      const undone = updateMark(action, itemId)
+      if (browseMode.value === 'folder' && !(await undone)) {
+        if (session === activeSession) {
+          offsetY.value = 0
+          phase.value = 'idle'
+          isLocked.value = false
+        }
+        return
+      }
+      if (session !== activeSession) return
       lastAction.value = null
-      toggleByAction(action, itemId).then(updated => {
-        const idx = items.value.findIndex(i => i.id === updated.id)
-        if (idx !== -1) items.value[idx] = updated
-      }).catch(() => {})
     }
     offsetY.value = vh
-  } else if (direction === 'right' || direction === 'left') {
-    // Fire action immediately, don't await
-    if (current.value) applyAction(direction === 'right' ? 'favorite' : 'delete', current.value)
-    // Skip slide animation — switch instantly
-    phase.value = 'dragging'
-    offsetX.value = 0
-    currentIndex.value++
-    await new Promise(r => requestAnimationFrame(r))
-    phase.value = 'idle'
-    isLocked.value = false
-    return
   }
 
   // Wait for slide animation (up/down only)
   await new Promise(r => setTimeout(r, dur))
+  if (session !== activeSession) return
 
   // Advance index (disable transition to avoid re-animation)
   phase.value = 'dragging'
@@ -455,15 +486,31 @@ async function handleSwipe(direction: SwipeDirection) {
 
   // Re-enable transitions after frame
   await new Promise(r => requestAnimationFrame(r))
+  if (session !== activeSession) return
   phase.value = 'idle'
   isLocked.value = false
 }
 
-async function loadMore() {
-  if (loading.value || !hasMore.value) return
+function loadMore(): Promise<void> | undefined {
+  if (loadRequest || !hasMore.value) return loadRequest
+  const controller = new AbortController()
+  loadController = controller
   loading.value = true
   failure.value = ''
   batchFailure.value = false
+  loadRequest = loadBatch(controller.signal).finally(() => {
+    if (loadController !== controller) return
+    loadRequest = undefined
+    loadController = undefined
+    loading.value = false
+    if (browseMode.value === 'folder' && !batchFailure.value && current.value && items.value.length - currentIndex.value <= PRELOAD_COUNT) {
+      void loadMore()
+    }
+  })
+  return loadRequest
+}
+
+async function loadBatch(signal: AbortSignal) {
   try {
     let nextItems: MediaItem[] = []
     if (browseMode.value === 'random') {
@@ -474,24 +521,11 @@ async function loadMore() {
         hideMarked.value ? false : null,
         props.folder,
       )
+      if (signal.aborted) return
       nextItems = res.items
       if (res.items.length < LOAD_BATCH_SIZE) hasMore.value = false
     } else if (browseMode.value === 'folder') {
-      if (props.folder) {
-        const res = await fetchFeed({
-          ...feedFilterParams(),
-          folder: props.folder,
-          folder_exact: true,
-          page: orderedPage.value,
-          page_size: LOAD_BATCH_SIZE,
-          sort: 'file_path_asc',
-        })
-        nextItems = res.items
-        hasMore.value = res.has_next
-        orderedPage.value++
-      } else {
-        nextItems = await loadFolderModeItems()
-      }
+      nextItems = await loadFolderModeItems(signal)
     } else {
       const params: Parameters<typeof fetchFeed>[0] = {
         page: orderedPage.value,
@@ -501,23 +535,25 @@ async function loadMore() {
         ...(props.folder && { folder: props.folder, folder_exact: true }),
         sort: 'size_desc',
       }
-      const res = await fetchFeed(params)
+      const res = await fetchFeed(params, signal)
+      if (signal.aborted) return
       nextItems = res.items
       hasMore.value = res.has_next
       orderedPage.value++
     }
 
+    if (signal.aborted) return
     for (const item of nextItems) {
       if (loadedIds.value.has(item.id)) continue
       loadedIds.value.add(item.id)
       items.value.push(item)
     }
+    revisitUnmarked()
     schedulePreload()
   } catch (error) {
+    if (signal.aborted) return
     failure.value = error instanceof Error ? error.message : '媒体加载失败'
     batchFailure.value = true
-  } finally {
-    loading.value = false
   }
 }
 
@@ -582,77 +618,60 @@ function feedFilterParams(): Pick<Parameters<typeof fetchFeed>[0], 'media_type' 
   }
 }
 
-async function discoverNextFolder(): Promise<boolean> {
-  while (true) {
+async function loadFolderModeItems(signal: AbortSignal): Promise<MediaItem[]> {
+  // Read from the starting folder to the end, then the folders preceding it.
+  // A path cursor stays valid when marking removes rows from the filtered feed.
+  while (hasMore.value) {
     const res = await fetchFeed({
       ...feedFilterParams(),
-      page: 1,
-      page_size: 1,
+      page_size: LOAD_BATCH_SIZE,
       sort: 'file_path_asc',
-      ...(folderAfter.value && { folder_after: folderAfter.value }),
-    })
-    const nextFolder = res.items[0]?.folder
-
-    if (!nextFolder) {
-      if (!folderWrapped.value && folderStart.value) {
-        folderWrapped.value = true
-        folderAfter.value = null
-        continue
-      }
+      folder_from: folderCursor ? folderCursor.folder ?? '' : folderWrapped ? undefined : startFolder,
+      after_path: folderCursor?.file_path,
+      after_id: folderCursor?.id,
+      folder_before: folderWrapped ? startFolder : undefined,
+    }, signal)
+    if (signal.aborted) return []
+    if (res.has_next) {
+      folderCursor = res.items[res.items.length - 1]
+    } else if (startFolder && !folderWrapped) {
+      folderWrapped = true
+      folderCursor = undefined
+    } else {
       hasMore.value = false
-      return false
     }
-
-    if (folderWrapped.value && folderStart.value && nextFolder >= folderStart.value) {
-      hasMore.value = false
-      return false
-    }
-
-    folderAnchor.value = nextFolder
-    orderedPage.value = 1
-    return true
+    if (res.items.length) return res.items
   }
+  return []
 }
 
-async function loadFolderModeItems(): Promise<MediaItem[]> {
-  while (true) {
-    if (!folderAnchor.value) {
-      folderAnchor.value = current.value?.folder || items.value[0]?.folder || folderStart.value
-      if (folderAnchor.value && !folderStart.value) folderStart.value = folderAnchor.value
-    }
-
-    if (!folderAnchor.value && !(await discoverNextFolder())) return []
-
-    const activeFolder = folderAnchor.value
-    if (!activeFolder) {
-      hasMore.value = false
-      return []
-    }
-
-    const res = await fetchFeed({
-      ...feedFilterParams(),
-      page: orderedPage.value,
-      page_size: LOAD_BATCH_SIZE,
-      folder: activeFolder,
-      folder_exact: true,
-      sort: 'file_path_asc',
-    })
-    orderedPage.value++
-
-    if (!res.has_next) {
-      folderAfter.value = activeFolder
-      folderAnchor.value = null
-      orderedPage.value = 1
-      hasMore.value = true
-    } else {
-      hasMore.value = true
-    }
-
-    if (res.items.length > 0) return res.items
+function revisitUnmarked() {
+  if (browseMode.value !== 'folder' || hasMore.value || current.value) return
+  const remaining = items.value.filter(item => !item.is_favorited && !item.is_deleted && !item.is_damaged)
+  if (!remaining.length) return
+  const previous = prevItem.value
+  if (lastAction.value && previous && !remaining.includes(previous)) {
+    remaining.unshift(previous)
+    currentIndex.value = 1
+  } else {
+    lastAction.value = null
+    currentIndex.value = 0
   }
+  items.value = remaining
 }
 
 function resetRoamingItems() {
+  session++
+  loadController?.abort()
+  loadRequest = undefined
+  isLocked.value = false
+  phase.value = 'idle'
+  offsetX.value = 0
+  offsetY.value = 0
+  actionFailure.value = ''
+  startFolder = current.value?.folder ?? props.folder
+  folderCursor = undefined
+  folderWrapped = false
   clearPreloadCache()
   failedImages.value.clear()
   mediaAttempts.value = {}
@@ -663,9 +682,6 @@ function resetRoamingItems() {
   currentIndex.value = 0
   hasMore.value = true
   orderedPage.value = 1
-  folderAfter.value = null
-  folderWrapped.value = false
-  folderStart.value = browseMode.value === 'folder' ? (folderAnchor.value || current.value?.folder || null) : null
   lastAction.value = null
   pendingKeyAction.value = null
   pendingKeyCode.value = null
@@ -687,9 +703,8 @@ function setMediaType(type: MediaType | null) {
 function cycleBrowseMode() {
   const currentModeIndex = browseModes.findIndex(item => item.mode === browseMode.value)
   const nextMode = browseModes[(currentModeIndex + 1) % browseModes.length].mode
-  const anchor = current.value?.folder || folderAnchor.value
   browseMode.value = nextMode
-  folderAnchor.value = nextMode === 'folder' ? anchor : null
+  if (nextMode === 'folder') hideMarked.value = true
   resetRoamingItems()
   loadMore()
 }
@@ -826,6 +841,8 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  session++
+  loadController?.abort()
   detach()
   saveVideoAudio()
   releaseMediaElement(videoEl.value)
@@ -839,19 +856,20 @@ onBeforeUnmount(() => {
 
 <template>
   <div
-    class="fixed inset-0 z-50 text-white overflow-hidden select-none"
-    :style="{ background: currentBackground }"
+    class="fixed inset-0 z-50 overflow-hidden select-none"
+    :class="isDark ? 'bg-black text-white' : 'bg-white text-gray-900'"
+    :style="{ background: markBackground }"
   >
     <!-- Top bar -->
     <header class="absolute top-0 inset-x-0 z-10 flex items-center justify-between px-4 py-3">
       <div class="flex items-center gap-2">
-        <button @click="emit('close')" class="w-8 h-8 flex items-center justify-center rounded-full bg-white/10 text-white/70 hover:text-white transition-colors">
+        <button @click="emit('close')" class="w-8 h-8 flex items-center justify-center rounded-full transition-colors" :class="toolbarButtonClass" aria-label="退出漫游">
           <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M6 18L18 6M6 6l12 12"/></svg>
         </button>
         <button
           @click="toggleHideMarked"
           class="h-8 px-2.5 flex items-center gap-1 rounded-full text-xs transition-colors"
-          :class="hideMarked ? 'bg-blue-500/80 text-white' : 'bg-white/10 text-white/50 hover:text-white/80'"
+          :class="hideMarked ? 'bg-blue-600 text-white' : toolbarButtonClass"
           :title="hideMarked ? '显示全部' : '隐藏已收藏/已删除/已损坏'"
         >
           <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
@@ -863,7 +881,8 @@ onBeforeUnmount(() => {
         </button>
         <button
           @click="showHelp = true"
-          class="w-8 h-8 flex items-center justify-center rounded-full bg-white/10 text-white/60 hover:text-white transition-colors"
+          class="w-8 h-8 flex items-center justify-center rounded-full transition-colors"
+          :class="toolbarButtonClass"
           title="快捷键说明"
         >
           <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
@@ -877,8 +896,9 @@ onBeforeUnmount(() => {
       <div class="flex items-center justify-end gap-2">
         <button
           @click="cycleBrowseMode"
-          class="h-8 px-2.5 flex items-center gap-1.5 rounded-full bg-white/10 text-xs text-white/70 hover:text-white transition-colors"
-          :title="browseModeTitle"
+          class="h-8 px-2.5 flex items-center gap-1.5 rounded-full text-xs transition-colors"
+          :class="toolbarButtonClass"
+          :title="currentBrowseMode.title"
         >
           <svg
             v-if="browseMode === 'random'"
@@ -911,7 +931,7 @@ onBeforeUnmount(() => {
           </svg>
           <span class="hidden sm:inline">{{ currentBrowseMode.label }}</span>
         </button>
-        <span class="text-xs text-white/50 tabular-nums w-12 text-right">{{ currentIndex + 1 }}</span>
+        <span class="text-xs opacity-65 tabular-nums w-12 text-right">{{ currentIndex + 1 }}</span>
       </div>
     </header>
 
@@ -920,12 +940,13 @@ onBeforeUnmount(() => {
       class="absolute inset-0 z-40 flex items-center justify-center bg-black/70 px-4"
       @click.self="showHelp = false"
     >
-      <div class="w-full max-w-lg rounded-lg border border-white/15 bg-gray-950 text-white shadow-2xl">
-        <div class="flex items-center justify-between border-b border-white/10 px-4 py-3">
+      <div class="w-full max-w-lg rounded-lg border border-current/15 shadow-2xl" :class="isDark ? 'bg-gray-950' : 'bg-white'">
+        <div class="flex items-center justify-between border-b border-current/10 px-4 py-3">
           <h2 class="text-base font-semibold">漫游快捷键</h2>
           <button
             @click="showHelp = false"
-            class="w-8 h-8 flex items-center justify-center rounded-full text-white/60 hover:bg-white/10 hover:text-white transition-colors"
+            class="w-8 h-8 flex items-center justify-center rounded-full transition-colors"
+            :class="toolbarButtonClass"
             title="关闭"
           >
             <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M6 18L18 6M6 6l12 12"/></svg>
@@ -933,15 +954,15 @@ onBeforeUnmount(() => {
         </div>
         <div class="max-h-[70vh] overflow-y-auto px-4 py-3">
           <section v-for="group in shortcutGroups" :key="group.title" class="py-2">
-            <h3 class="mb-2 text-xs font-semibold text-white/45">{{ group.title }}</h3>
-            <div class="divide-y divide-white/10">
+            <h3 class="mb-2 text-xs font-semibold opacity-65">{{ group.title }}</h3>
+            <div class="divide-y divide-current/10">
               <div
                 v-for="item in group.items"
                 :key="item.keys"
                 class="flex items-center justify-between gap-4 py-2 text-sm"
               >
-                <kbd class="shrink-0 rounded border border-white/20 bg-white/10 px-2 py-1 font-mono text-xs text-white/80">{{ item.keys }}</kbd>
-                <span class="text-right text-white/75">{{ item.label }}</span>
+                <kbd class="shrink-0 rounded border border-current/20 bg-current/10 px-2 py-1 font-mono text-xs">{{ item.keys }}</kbd>
+                <span class="text-right opacity-80">{{ item.label }}</span>
               </div>
             </div>
           </section>
@@ -970,10 +991,11 @@ onBeforeUnmount(() => {
         />
         <div
           v-else
-          class="flex aspect-video w-full max-w-4xl items-center justify-center rounded-lg bg-black"
+          class="flex aspect-video w-full max-w-4xl items-center justify-center rounded-lg"
+          :class="isDark ? 'bg-gray-950' : 'bg-gray-100'"
         >
-          <span v-if="prevItem.media_type === 'image'" class="text-white/55">图片加载失败</span>
-          <svg v-else class="w-16 h-16 text-white/55" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z" /></svg>
+          <span v-if="prevItem.media_type === 'image'" class="opacity-65">图片加载失败</span>
+          <svg v-else class="w-16 h-16 opacity-65" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z" /></svg>
         </div>
       </div>
 
@@ -996,7 +1018,7 @@ onBeforeUnmount(() => {
             :class="fillViewport ? 'w-full h-full object-contain rounded-lg' : 'max-w-full max-h-full object-contain rounded-lg'"
             :style="rotatedMediaStyle"
           />
-          <div v-else class="text-white/55">{{ retryingMedia.has(current.id) ? '正在重试…' : '图片加载失败' }}</div>
+          <div v-else class="opacity-65">{{ retryingMedia.has(current.id) ? '正在重试…' : '图片加载失败' }}</div>
         </template>
         <video
           v-show="currentVideo"
@@ -1061,18 +1083,20 @@ onBeforeUnmount(() => {
         />
         <div
           v-else
-          class="flex aspect-video w-full max-w-4xl items-center justify-center rounded-lg bg-black"
+          class="flex aspect-video w-full max-w-4xl items-center justify-center rounded-lg"
+          :class="isDark ? 'bg-gray-950' : 'bg-gray-100'"
         >
-          <span v-if="nextItem.media_type === 'image'" class="text-white/55">图片加载失败</span>
-          <svg v-else class="w-16 h-16 text-white/55" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z" /></svg>
+          <span v-if="nextItem.media_type === 'image'" class="opacity-65">图片加载失败</span>
+          <svg v-else class="w-16 h-16 opacity-65" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z" /></svg>
         </div>
       </div>
 
-      <div v-if="!current && loading" class="absolute inset-0 flex items-center justify-center text-white/50">加载中...</div>
-      <div v-if="failure" class="absolute bottom-20 inset-x-4 text-center text-amber-300 bg-black/80 rounded-lg p-3 text-sm" role="alert" @click.stop>
-        {{ failure }} <button @click="retryMedia" class="ml-3 text-blue-400">重试</button>
+      <div v-if="!current && loading" class="absolute inset-0 flex items-center justify-center opacity-65">加载中...</div>
+      <div v-if="actionFailure" role="alert" class="absolute bottom-20 inset-x-4 text-center bg-red-700 text-white rounded-lg p-3" @click.stop>{{ actionFailure }}</div>
+      <div v-else-if="failure" class="absolute bottom-20 inset-x-4 rounded-lg border border-amber-500/25 p-3 text-center text-sm" :class="isDark ? 'bg-gray-900 text-amber-300' : 'bg-amber-50 text-amber-900'" role="alert" @click.stop>
+        {{ failure }} <button @click="retryMedia" class="ml-3" :class="isDark ? 'text-blue-400' : 'text-blue-700'">重试</button>
       </div>
-      <div v-if="!current && !loading && !hasMore" class="absolute inset-0 flex items-center justify-center text-white/50">已浏览全部</div>
+      <div v-if="!current && !loading && !hasMore" class="absolute inset-0 flex items-center justify-center opacity-65">{{ browseMode === 'folder' ? '已无待标记媒体' : '已浏览全部' }}</div>
     </div>
 
     <!-- Horizontal swipe feedback overlay -->
@@ -1159,7 +1183,7 @@ onBeforeUnmount(() => {
           @toggle-fill="toggleFillViewport" @rotate="rotateCurrent" @mark-damage="markCurrent('damage')"
         />
       </div>
-      <p class="text-sm text-white/60 text-center truncate">{{ current.file_path.split(/[/\\]/).pop() }}</p>
+      <p class="text-sm opacity-65 text-center truncate">{{ current.file_path.split(/[/\\]/).pop() }}</p>
     </div>
   </div>
 </template>

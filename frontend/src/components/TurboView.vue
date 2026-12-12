@@ -3,13 +3,17 @@ import { ref, computed, onMounted, onUnmounted } from 'vue'
 import type { MediaItem, MediaType } from '../api/types'
 import { fetchRandom, toggleFavorite, batchUpdate } from '../api/client'
 import { useColumnLayout } from '../composables/useColumnLayout'
+import { useTheme } from '../composables/useTheme'
 import TypeFilter from './TypeFilter.vue'
 import MediaImage from './MediaImage.vue'
 import VideoPlayer from './VideoPlayer.vue'
 
 const emit = defineEmits<{ close: [] }>()
 const props = defineProps<{ folder?: string }>()
-
+const { isDark } = useTheme()
+const toolbarButtonClass = computed(() => isDark.value
+  ? 'bg-white/10 text-white/80 hover:bg-white/20 hover:text-white'
+  : 'bg-gray-100 text-gray-700 hover:bg-gray-200 hover:text-gray-950')
 
 const items = ref<MediaItem[]>([])
 const loadedIds = ref<Set<string>>(new Set())
@@ -196,11 +200,11 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="fixed inset-0 z-50 bg-gray-700/80 backdrop-blur text-white overflow-hidden flex flex-col">
+  <div class="fixed inset-0 z-50 overflow-hidden flex flex-col" :class="isDark ? 'bg-black text-white' : 'bg-white text-gray-900'">
     <!-- Top bar -->
-    <header class="shrink-0 flex items-center justify-between px-4 py-3 bg-black/30">
+    <header class="shrink-0 flex items-center justify-between border-b px-4 py-3" :class="isDark ? 'border-gray-800' : 'border-gray-200'">
       <div class="flex items-center gap-3">
-        <button @click="emit('close')" class="w-8 h-8 flex items-center justify-center rounded-full bg-white/10 text-white/70 hover:text-white transition-colors">
+        <button @click="emit('close')" class="w-8 h-8 flex items-center justify-center rounded-full transition-colors" :class="toolbarButtonClass" aria-label="关闭极速模式">
           <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M6 18L18 6M6 6l12 12"/></svg>
         </button>
         <span class="text-sm font-medium">极速模式</span>
@@ -209,7 +213,8 @@ onUnmounted(() => {
       <div class="flex items-center gap-3">
         <button
           @click="cycleColMode"
-          class="h-8 w-8 md:w-auto md:px-3 flex items-center justify-center gap-1 rounded-full border border-white/10 bg-white/10 text-xs font-medium text-white/75 shadow-sm transition-colors hover:text-white shrink-0"
+          class="h-8 w-8 md:w-auto md:px-3 flex items-center justify-center gap-1 rounded-full text-xs font-medium transition-colors shrink-0"
+          :class="toolbarButtonClass"
           :title="`当前: ${colMode} 列，点击切换列数`"
           aria-label="切换列数"
         >
@@ -222,7 +227,7 @@ onUnmounted(() => {
         </button>
         <button
           @click="exitTurbo"
-          class="px-4 py-1.5 rounded-lg text-sm bg-red-600 hover:bg-red-500 transition-colors font-medium"
+          class="px-4 py-1.5 rounded-lg text-sm bg-red-600 text-white hover:bg-red-500 transition-colors font-medium"
         >
           退出极速模式
         </button>
@@ -252,11 +257,13 @@ onUnmounted(() => {
         </div>
       </div>
 
-      <p v-if="error" class="py-4 text-center text-amber-400" role="alert">{{ error }} <button @click="loadMore" class="ml-3 text-blue-400">重试</button></p>
-      <div v-if="loading" class="py-8 text-center text-white/50">
+      <p v-if="error" class="py-4 text-center" :class="isDark ? 'text-amber-400' : 'text-amber-800'" role="alert">
+        {{ error }} <button @click="loadMore" class="ml-3" :class="isDark ? 'text-blue-400' : 'text-blue-700'">重试</button>
+      </p>
+      <div v-if="loading" class="py-8 text-center opacity-65">
         <span class="inline-block animate-spin mr-2">&#9696;</span> 加载中...
       </div>
-      <p v-else-if="!hasMore && items.length" class="py-8 text-center text-white/30 text-sm">已加载全部</p>
+      <p v-else-if="!hasMore && items.length" class="py-8 text-center opacity-65 text-sm">已加载全部</p>
     </div>
 
     <Teleport to="body">

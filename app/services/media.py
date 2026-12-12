@@ -9,7 +9,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Awaitable, Callable, Literal
 
-from sqlalchemy import delete as sql_delete, func, or_, select
+from sqlalchemy import delete as sql_delete, func, or_, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
@@ -236,6 +236,11 @@ async def get_feed(
     sort: FeedSort = "created_desc",
     availability: AvailabilityFilter = "available",
     filename: str | None = None,
+    *,
+    folder_from: str | None = None,
+    folder_before: str | None = None,
+    after_path: str | None = None,
+    after_id: str | None = None,
 ) -> FeedResponse:
     query = select(Media)
     count_query = select(func.count(Media.id))
@@ -277,7 +282,20 @@ async def get_feed(
     offset = (page - 1) * page_size
 
     if sort == "file_path_asc":
-        query = query.order_by(Media.folder.asc(), Media.file_path.asc())
+        # Older records can have no folder. Give them a stable position in the order.
+        folder_order = func.coalesce(Media.folder, "")
+        if folder_before is not None:
+            query = query.where(folder_order < folder_before)
+            count_query = count_query.where(folder_order < folder_before)
+        if after_path is not None and after_id is not None:
+            query = query.where(
+                tuple_(folder_order, Media.file_path, Media.id) > (folder_from or "", after_path, after_id)
+            )
+            offset = 0
+        elif folder_from is not None:
+            query = query.where(folder_order >= folder_from)
+            count_query = count_query.where(folder_order >= folder_from)
+        query = query.order_by(folder_order.asc(), Media.file_path.asc(), Media.id.asc())
     elif sort == "size_desc":
         query = query.order_by(Media.size_bytes.desc(), Media.file_path.asc())
     else:
