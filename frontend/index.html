@@ -3,7 +3,23 @@
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#030712" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <style>
+      html { --page-color: #030712; color-scheme: dark; background-color: var(--page-color); }
+      html[data-theme="light"] { --page-color: #f9fafb; color-scheme: light; }
+    </style>
+    <script>
+      // Match the saved theme before the first paint, including Home Screen launches.
+      try {
+        if (localStorage.getItem('lanstream-theme') === 'light') {
+          document.documentElement.dataset.theme = 'light'
+          document.querySelector('meta[name="theme-color"]').content = '#f9fafb'
+        }
+      } catch { /* Use the default dark theme when storage is unavailable. */ }
+    </script>
     <title>LanStream</title>
   </head>
   <body>

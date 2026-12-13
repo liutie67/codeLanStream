@@ -1,1 +1,49 @@
 @import "tailwindcss";
+
+:root {
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+}
+
+body, #app {
+  min-height: 100vh;
+  min-height: 100dvh;
+  background-color: inherit;
+}
+
+/* Paint to the window edges. Only inset the content and interactive controls. */
+.library-page {
+  min-height: 100vh;
+  min-height: 100dvh;
+  background-color: var(--page-color);
+}
+
+.library-page > header {
+  background-color: inherit;
+  padding: var(--safe-top) var(--safe-right) 0 var(--safe-left);
+}
+
+.library-page > main {
+  margin-inline: var(--safe-left) var(--safe-right);
+  padding-bottom: calc(1.5rem + var(--safe-bottom));
+}
+
+.viewer-toolbar {
+  padding: calc(.75rem + var(--safe-top)) calc(1rem + var(--safe-right)) .75rem calc(1rem + var(--safe-left));
+}
+
+.viewer-footer {
+  padding: 0 calc(1rem + var(--safe-right)) calc(1rem + var(--safe-bottom)) calc(1rem + var(--safe-left));
+}
+
+.safe-panel {
+  padding: calc(1rem + var(--safe-top)) calc(1rem + var(--safe-right))
+           calc(1rem + var(--safe-bottom)) calc(1rem + var(--safe-left));
+}
+
+.safe-floating {
+  margin-right: var(--safe-right);
+  margin-bottom: var(--safe-bottom);
+}

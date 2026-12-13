@@ -2,13 +2,13 @@
 import type { MediaItem } from '../api/types'
 import { getStreamUrl, recheckMedia } from '../api/client'
 import { ref, watch, onMounted, onUnmounted } from 'vue'
-import { useTheme } from '../composables/useTheme'
+import { useViewerTheme } from '../composables/useTheme'
 import VideoProgress from './VideoProgress.vue'
 import { releaseMediaElement } from '../utils/mediaResource'
 
 const props = defineProps<{ item: MediaItem }>()
 const emit = defineEmits<{ close: []; unavailable: [id: string] }>()
-const { isDark } = useTheme()
+const { isDark } = useViewerTheme()
 const failure = ref('')
 const retryKey = ref(0)
 const videoEl = ref<HTMLVideoElement | null>(null)
@@ -58,13 +58,13 @@ onUnmounted(() => {
 
 <template>
   <div
-    class="fixed inset-0 z-50 flex items-center justify-center p-4"
+    class="fixed inset-0 z-50 flex items-center justify-center safe-panel"
     :class="isDark ? 'bg-black text-white' : 'bg-white text-gray-900'"
     @click="onBackdropClick"
   >
     <button
       @click="closePlayer"
-      class="fixed top-4 right-4 text-3xl opacity-70 hover:opacity-100 z-10"
+      class="fixed top-4 right-4 mt-(--safe-top) mr-(--safe-right) text-3xl opacity-70 hover:opacity-100 z-10"
       aria-label="关闭预览"
     >
       &times;
@@ -73,13 +73,13 @@ onUnmounted(() => {
       <p>{{ failure }}</p><button @click.stop="retry" class="mt-4" :class="isDark ? 'text-blue-400' : 'text-blue-700'">重试</button>
     </div>
     <template v-else-if="item.media_type === 'video'">
-      <div class="relative max-w-full max-h-[calc(100vh-2rem)]">
+      <div class="relative max-w-full max-h-[calc(100dvh-2rem-var(--safe-top)-var(--safe-bottom))]">
         <video
           ref="videoEl"
           :key="retryKey"
           :src="getStreamUrl(item.id)"
           autoplay
-          class="max-w-full max-h-[calc(100vh-2rem)] rounded-lg"
+          class="max-w-full max-h-[calc(100dvh-2rem-var(--safe-top)-var(--safe-bottom))] rounded-lg"
           @click.stop="videoEl && (videoEl.paused ? videoEl.play() : videoEl.pause())"
           @pause="videoPaused = true"
           @play="videoPaused = false"
@@ -94,7 +94,7 @@ onUnmounted(() => {
           </div>
         </div>
       </div>
-      <div class="fixed bottom-0 inset-x-0 z-10 px-4 pb-4">
+      <div class="viewer-footer fixed bottom-0 inset-x-0 z-10">
         <VideoProgress :video="videoEl" />
       </div>
     </template>

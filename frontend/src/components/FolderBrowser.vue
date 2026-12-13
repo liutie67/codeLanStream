@@ -172,10 +172,10 @@ watch(importTask.revision, async () => {
 </script>
 
 <template>
-  <div class="fixed inset-0 z-50 bg-black/80 overflow-y-auto">
-    <div :class="['min-h-screen', isDark ? 'bg-gray-950 text-white' : 'bg-gray-50 text-gray-900']">
-      <header :class="['sticky top-0 z-10 backdrop-blur border-b', isDark ? 'bg-gray-950/90 border-gray-800' : 'bg-white/90 border-gray-200']">
-        <div class="px-4 py-2 flex items-center justify-between gap-2">
+  <div class="fixed inset-0 z-50 bg-(--page-color) overflow-y-auto overscroll-contain">
+    <div :class="['library-page', isDark ? 'text-white' : 'text-gray-900']">
+      <header :class="['sticky top-0 z-10 border-b', isDark ? 'border-gray-800' : 'border-gray-200']">
+        <div class="px-4 py-2 flex flex-wrap items-center justify-between gap-2">
           <div class="flex items-center gap-3 min-w-0">
             <button @click="emit('close')" class="text-gray-400 hover:text-white text-xl shrink-0">&times;</button>
             <nav class="flex items-center gap-1 text-sm overflow-x-auto whitespace-nowrap">
@@ -189,7 +189,7 @@ watch(importTask.revision, async () => {
               </template>
             </nav>
           </div>
-          <div class="flex items-center gap-2 shrink-0">
+          <div class="flex max-w-full flex-wrap items-center gap-2 max-sm:gap-1.5">
             <button
               @click="importTask.open"
               :class="[
@@ -387,7 +387,7 @@ watch(importTask.revision, async () => {
         </template>
       </main>
 
-      <div v-if="recentJobs.length && !showRoaming && !showTurbo" class="fixed right-4 z-20 flex flex-col items-end gap-2" :class="activeJob ? 'bottom-16' : 'bottom-4'">
+      <div v-if="recentJobs.length && !showRoaming && !showTurbo" class="safe-floating fixed right-4 z-20 flex flex-col items-end gap-2" :class="activeJob ? 'bottom-16' : 'bottom-4'">
         <div v-if="historyOpen" class="max-h-72 w-80 max-w-[calc(100vw-2rem)] overflow-auto rounded-xl border border-gray-600 bg-gray-900 p-3 text-white shadow-xl">
           <p class="mb-2 text-sm font-semibold">最近导入任务</p>
           <button v-for="item in recentJobs" :key="item.id" class="block w-full rounded-lg p-2 text-left hover:bg-gray-800"

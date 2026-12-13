@@ -14,7 +14,10 @@ vi.mock('../api/client', () => ({
 }))
 const thumbMode = ref<'first-frame' | 'grid'>('first-frame')
 vi.mock('../composables/useThumbnailMode', () => ({ useThumbnailMode: () => ({ thumbMode }) }))
-vi.mock('../composables/useTheme', () => ({ useTheme: () => ({ isDark: ref(true) }) }))
+vi.mock('../composables/useTheme', () => ({
+  useTheme: () => ({ isDark: ref(true) }),
+  useViewerTheme: () => ({ isDark: ref(true) }),
+}))
 vi.mock('../composables/useSwipe', () => ({
   useSwipe: (_target: unknown, { onSwipe }: { onSwipe: typeof swipe }) => {
     swipe.mockImplementation(onSwipe)

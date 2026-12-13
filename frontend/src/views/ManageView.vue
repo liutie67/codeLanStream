@@ -291,14 +291,14 @@ watch(useImportTask().revision, () => void Promise.all([loadItems(true), loadCou
 </script>
 
 <template>
-  <div :class="['min-h-screen hidden md:block', isDark ? 'bg-gray-950 text-white' : 'bg-gray-50 text-gray-900']">
+  <div :class="['library-page hidden md:block', isDark ? 'text-white' : 'text-gray-900']">
     <!-- 移动端提示 -->
     <div class="block md:hidden p-8 text-center text-gray-500">
       管理功能仅支持桌面端
     </div>
 
     <!-- 桌面端内容 -->
-    <header :class="['sticky top-0 z-40 backdrop-blur border-b', isDark ? 'bg-gray-950/90 border-gray-800' : 'bg-white/90 border-gray-200']">
+    <header :class="['sticky top-0 z-40 border-b', isDark ? 'border-gray-800' : 'border-gray-200']">
       <div class="px-4 lg:px-6 py-3 flex items-center justify-between">
         <div class="flex items-center gap-4">
           <RouterLink to="/" class="text-lg font-bold tracking-tight hover:text-gray-300 transition-colors">LanStream</RouterLink>

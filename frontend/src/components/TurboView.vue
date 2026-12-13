@@ -3,14 +3,14 @@ import { ref, computed, onMounted, onUnmounted } from 'vue'
 import type { MediaItem, MediaType } from '../api/types'
 import { fetchRandom, toggleFavorite, batchUpdate } from '../api/client'
 import { useColumnLayout } from '../composables/useColumnLayout'
-import { useTheme } from '../composables/useTheme'
+import { useViewerTheme } from '../composables/useTheme'
 import TypeFilter from './TypeFilter.vue'
 import MediaImage from './MediaImage.vue'
 import VideoPlayer from './VideoPlayer.vue'
 
 const emit = defineEmits<{ close: [] }>()
 const props = defineProps<{ folder?: string }>()
-const { isDark } = useTheme()
+const { isDark } = useViewerTheme()
 const toolbarButtonClass = computed(() => isDark.value
   ? 'bg-white/10 text-white/80 hover:bg-white/20 hover:text-white'
   : 'bg-gray-100 text-gray-700 hover:bg-gray-200 hover:text-gray-950')
@@ -202,7 +202,7 @@ onUnmounted(() => {
 <template>
   <div class="fixed inset-0 z-50 overflow-hidden flex flex-col" :class="isDark ? 'bg-black text-white' : 'bg-white text-gray-900'">
     <!-- Top bar -->
-    <header class="shrink-0 flex items-center justify-between border-b px-4 py-3" :class="isDark ? 'border-gray-800' : 'border-gray-200'">
+    <header class="viewer-toolbar shrink-0 flex flex-wrap items-center justify-between gap-2 border-b" :class="isDark ? 'border-gray-800' : 'border-gray-200'">
       <div class="flex items-center gap-3">
         <button @click="emit('close')" class="w-8 h-8 flex items-center justify-center rounded-full transition-colors" :class="toolbarButtonClass" aria-label="关闭极速模式">
           <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M6 18L18 6M6 6l12 12"/></svg>
@@ -235,7 +235,7 @@ onUnmounted(() => {
     </header>
 
     <!-- Scrollable area -->
-    <div ref="scrollRef" class="flex-1 overflow-y-auto py-4" :class="{ 'px-4': colMode !== 1 }" @scroll="onScroll">
+    <div ref="scrollRef" class="flex-1 overflow-y-auto overscroll-contain pt-4 pb-[calc(1rem+var(--safe-bottom))] ml-(--safe-left) mr-(--safe-right)" :class="{ 'px-4': colMode !== 1 }" @scroll="onScroll">
       <div ref="columnRef" class="flex items-start gap-3">
         <div v-for="(col, ci) in columns" :key="ci" class="min-w-0 flex-1 flex flex-col gap-3">
           <div

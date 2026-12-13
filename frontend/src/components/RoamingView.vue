@@ -3,7 +3,7 @@ import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import type { MediaItem, MediaType } from '../api/types'
 import { fetchFeed, fetchRandom, getStreamUrl, getPreviewUrl, getThumbnailUrl, toggleFavorite, toggleDelete, toggleDamaged, recheckMedia } from '../api/client'
 import { useSwipe, type SwipeDirection } from '../composables/useSwipe'
-import { useTheme } from '../composables/useTheme'
+import { useViewerTheme } from '../composables/useTheme'
 import { useThumbnailMode } from '../composables/useThumbnailMode'
 import TypeFilter from './TypeFilter.vue'
 import VideoProgress from './VideoProgress.vue'
@@ -19,7 +19,6 @@ import {
 const emit = defineEmits<{ close: [] }>()
 const props = defineProps<{ folder?: string }>()
 
-const { isDark } = useTheme()
 const { thumbMode } = useThumbnailMode()
 type MarkAction = 'favorite' | 'delete' | 'damage'
 type BrowseMode = 'random' | 'folder' | 'size'
@@ -101,18 +100,17 @@ const rotatedMediaStyle = computed(() => {
 const currentBrowseMode = computed(() => (
   browseModes.find(item => item.mode === browseMode.value) || browseModes[0]
 ))
-const toolbarButtonClass = computed(() => isDark.value
-  ? 'bg-white/10 text-white/80 hover:bg-white/20 hover:text-white'
-  : 'bg-gray-100 text-gray-700 hover:bg-gray-200 hover:text-gray-950')
 const markBackground = computed(() => {
   if (!current.value) return
   if (current.value.is_damaged) return 'rgb(168,85,247)'
-  if (current.value.is_deleted && current.value.is_favorited) {
-    return 'linear-gradient(to right, rgb(239,68,68) 50%, rgb(234,179,8) 50%)'
-  }
   if (current.value.is_deleted) return 'rgb(239,68,68)'
   if (current.value.is_favorited) return 'rgb(234,179,8)'
 })
+const { isDark } = useViewerTheme(markBackground)
+const splitBackground = computed(() => current.value?.is_deleted && current.value.is_favorited && !current.value.is_damaged)
+const toolbarButtonClass = computed(() => isDark.value
+  ? 'bg-white/10 text-white/80 hover:bg-white/20 hover:text-white'
+  : 'bg-gray-100 text-gray-700 hover:bg-gray-200 hover:text-gray-950')
 const keyActionColor = computed(() => {
   if (pendingKeyAction.value === 'favorite') return 'rgb(234,179,8)'
   if (pendingKeyAction.value === 'delete') return 'rgb(239,68,68)'
@@ -858,10 +856,13 @@ onBeforeUnmount(() => {
   <div
     class="fixed inset-0 z-50 overflow-hidden select-none"
     :class="isDark ? 'bg-black text-white' : 'bg-white text-gray-900'"
-    :style="{ background: markBackground }"
+    :style="{
+      backgroundColor: markBackground,
+      backgroundImage: splitBackground ? 'linear-gradient(to right, transparent 50%, rgb(234,179,8) 50%)' : undefined,
+    }"
   >
     <!-- Top bar -->
-    <header class="absolute top-0 inset-x-0 z-10 flex items-center justify-between px-4 py-3">
+    <header class="viewer-toolbar absolute top-0 inset-x-0 z-10 flex items-center justify-between">
       <div class="flex items-center gap-2">
         <button @click="emit('close')" class="w-8 h-8 flex items-center justify-center rounded-full transition-colors" :class="toolbarButtonClass" aria-label="退出漫游">
           <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M6 18L18 6M6 6l12 12"/></svg>
@@ -931,13 +932,13 @@ onBeforeUnmount(() => {
           </svg>
           <span class="hidden sm:inline">{{ currentBrowseMode.label }}</span>
         </button>
-        <span class="text-xs opacity-65 tabular-nums w-12 text-right">{{ currentIndex + 1 }}</span>
+        <span class="text-xs opacity-65 tabular-nums sm:w-12 text-right">{{ currentIndex + 1 }}</span>
       </div>
     </header>
 
     <div
       v-if="showHelp"
-      class="absolute inset-0 z-40 flex items-center justify-center bg-black/70 px-4"
+      class="absolute inset-0 z-40 flex items-center justify-center bg-black/70 safe-panel"
       @click.self="showHelp = false"
     >
       <div class="w-full max-w-lg rounded-lg border border-current/15 shadow-2xl" :class="isDark ? 'bg-gray-950' : 'bg-white'">
@@ -952,7 +953,7 @@ onBeforeUnmount(() => {
             <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M6 18L18 6M6 6l12 12"/></svg>
           </button>
         </div>
-        <div class="max-h-[70vh] overflow-y-auto px-4 py-3">
+        <div class="max-h-[min(70dvh,calc(100dvh-6rem-var(--safe-top)-var(--safe-bottom)))] overflow-y-auto px-4 py-3">
           <section v-for="group in shortcutGroups" :key="group.title" class="py-2">
             <h3 class="mb-2 text-xs font-semibold opacity-65">{{ group.title }}</h3>
             <div class="divide-y divide-current/10">
@@ -976,7 +977,7 @@ onBeforeUnmount(() => {
       <div
         v-if="prevItem"
         :key="`prev-${prevItem.id}`"
-        class="absolute inset-0 flex items-center justify-center p-4 pt-16 pb-8"
+        class="absolute inset-0 flex items-center justify-center roaming-stage"
         :style="{
           transform: `translateY(calc(-100% + ${offsetY}px))`,
           transition: hasTransition ? 'transform 200ms ease-out' : 'none',
@@ -1002,7 +1003,7 @@ onBeforeUnmount(() => {
       <!-- Current item (centered, follows swipe) -->
       <div
         v-show="current"
-        class="absolute inset-0 flex items-center justify-center p-4 pt-16 pb-8"
+        class="absolute inset-0 flex items-center justify-center roaming-stage"
         style="container-type: size"
         :style="{
           transform: `translate(${offsetX}px, ${offsetY}px)`,
@@ -1038,7 +1039,7 @@ onBeforeUnmount(() => {
         />
         <div
           v-if="currentVideo && thumbMode === 'grid' && videoPaused && currentVideoPosterUrl"
-          class="absolute inset-0 flex items-center justify-center cursor-pointer p-4 pt-16 pb-8"
+          class="absolute inset-0 flex items-center justify-center cursor-pointer roaming-stage"
           @click.stop="playVideo"
         >
           <img
@@ -1068,7 +1069,7 @@ onBeforeUnmount(() => {
       <div
         v-if="nextItem"
         :key="`next-${nextItem.id}`"
-        class="absolute inset-0 flex items-center justify-center p-4 pt-16 pb-8"
+        class="absolute inset-0 flex items-center justify-center roaming-stage"
         :style="{
           transform: `translateY(calc(100% + ${offsetY}px))`,
           transition: hasTransition ? 'transform 200ms ease-out' : 'none',
@@ -1092,8 +1093,8 @@ onBeforeUnmount(() => {
       </div>
 
       <div v-if="!current && loading" class="absolute inset-0 flex items-center justify-center opacity-65">加载中...</div>
-      <div v-if="actionFailure" role="alert" class="absolute bottom-20 inset-x-4 text-center bg-red-700 text-white rounded-lg p-3" @click.stop>{{ actionFailure }}</div>
-      <div v-else-if="failure" class="absolute bottom-20 inset-x-4 rounded-lg border border-amber-500/25 p-3 text-center text-sm" :class="isDark ? 'bg-gray-900 text-amber-300' : 'bg-amber-50 text-amber-900'" role="alert" @click.stop>
+      <div v-if="actionFailure" role="alert" class="absolute bottom-20 inset-x-4 mb-(--safe-bottom) text-center bg-red-700 text-white rounded-lg p-3" @click.stop>{{ actionFailure }}</div>
+      <div v-else-if="failure" class="absolute bottom-20 inset-x-4 mb-(--safe-bottom) rounded-lg border border-amber-500/25 p-3 text-center text-sm" :class="isDark ? 'bg-gray-900 text-amber-300' : 'bg-amber-50 text-amber-900'" role="alert" @click.stop>
         {{ failure }} <button @click="retryMedia" class="ml-3" :class="isDark ? 'text-blue-400' : 'text-blue-700'">重试</button>
       </div>
       <div v-if="!current && !loading && !hasMore" class="absolute inset-0 flex items-center justify-center opacity-65">{{ browseMode === 'folder' ? '已无待标记媒体' : '已浏览全部' }}</div>
@@ -1115,7 +1116,7 @@ onBeforeUnmount(() => {
 
     <div
       v-if="pendingKeyAction"
-      class="absolute inset-0 z-20 pointer-events-none flex items-center justify-center border-[12px] p-4 pt-16 pb-8"
+      class="absolute inset-0 z-20 pointer-events-none flex items-center justify-center border-[12px] roaming-stage"
       :style="keyBorderStyle"
     >
       <svg
@@ -1163,7 +1164,7 @@ onBeforeUnmount(() => {
     <!-- Bottom info + progress — desktop: bottom 25vh for large seek target -->
     <div
       v-if="current"
-      class="absolute bottom-0 inset-x-0 z-10 px-4 pb-4"
+      class="viewer-footer absolute bottom-0 inset-x-0 z-10"
       :class="{ 'md:h-[25vh] md:flex md:flex-col md:justify-end': isDesktop }"
       @pointerdown.stop @click.stop @touchstart.stop @keydown.enter.stop @keydown.space.stop
     >
@@ -1187,3 +1188,10 @@ onBeforeUnmount(() => {
     </div>
   </div>
 </template>
+
+<style scoped>
+.roaming-stage {
+  padding: calc(4rem + var(--safe-top)) calc(1rem + var(--safe-right))
+           calc(2rem + var(--safe-bottom)) calc(1rem + var(--safe-left));
+}
+</style>

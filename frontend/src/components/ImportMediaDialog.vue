@@ -206,11 +206,11 @@ onUnmounted(() => {
 
 <template>
   <Teleport to="body">
-    <div ref="dialogRoot" role="dialog" aria-modal="true" aria-label="导入媒体" tabindex="-1" class="fixed inset-0 z-[70] bg-black/70 flex items-center justify-center p-3 outline-none" @click.self="requestClose">
+    <div ref="dialogRoot" role="dialog" aria-modal="true" aria-label="导入媒体" tabindex="-1" class="fixed inset-0 z-[70] bg-black/70 flex items-center justify-center safe-panel outline-none" @click.self="requestClose">
       <section
         :inert="!!importConfirm || cancelConfirm || undefined"
         :class="[
-          'w-full max-w-3xl max-h-[92vh] overflow-hidden rounded-xl border shadow-2xl flex flex-col',
+          'w-full max-w-3xl max-h-[min(92dvh,100%)] overflow-hidden rounded-xl border shadow-2xl flex flex-col',
           isDark ? 'bg-gray-950 border-gray-800 text-white' : 'bg-white border-gray-200 text-gray-900',
         ]"
       >
@@ -453,12 +453,12 @@ onUnmounted(() => {
 
       <div
         v-if="importConfirm"
-        class="absolute inset-0 z-20 flex items-center justify-center bg-black/85 p-4"
+        class="absolute inset-0 z-20 flex items-center justify-center bg-black/85 safe-panel"
         @click.self="cancelImportConfirm"
       >
         <section data-confirm tabindex="-1"
           :class="[
-            'w-full max-w-2xl overflow-hidden rounded-lg border-2 shadow-2xl',
+            'w-full max-w-2xl max-h-full overflow-y-auto rounded-lg border-2 shadow-2xl',
             confirmIsNew
               ? 'border-red-500 bg-red-950 text-white shadow-red-950/60'
               : 'border-amber-400 bg-gray-950 text-white shadow-amber-950/40',
@@ -541,9 +541,9 @@ onUnmounted(() => {
           </footer>
         </section>
       </div>
-      <div v-if="cancelConfirm" class="absolute inset-0 z-30 flex items-center justify-center bg-black/80 p-4" @click.self="cancelConfirm = false">
+      <div v-if="cancelConfirm" class="absolute inset-0 z-30 flex items-center justify-center bg-black/80 safe-panel" @click.self="cancelConfirm = false">
         <section data-confirm tabindex="-1" role="alertdialog" aria-label="安全终止确认"
-          :class="['w-full max-w-md rounded-xl border p-5 shadow-2xl outline-none', isDark ? 'bg-gray-950 border-gray-700 text-white' : 'bg-white border-gray-200 text-gray-900']">
+          :class="['w-full max-w-md max-h-full overflow-y-auto rounded-xl border p-5 shadow-2xl outline-none', isDark ? 'bg-gray-950 border-gray-700 text-white' : 'bg-white border-gray-200 text-gray-900']">
           <h3 class="font-semibold">安全终止导入</h3>
           <p class="my-4 text-sm">停止后续处理，等待当前处理结束，并保留已完成部分。</p>
           <div class="flex justify-end gap-3">

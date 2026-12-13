@@ -37,7 +37,7 @@ onUnmounted(() => {
 <template>
   <div :inert="visible || undefined">
     <RouterView />
-    <button v-if="activeJob" class="fixed bottom-4 right-4 z-[65] rounded-full bg-blue-600 px-4 py-2 text-sm text-white shadow-lg" @click="task.track(activeJob)">
+    <button v-if="activeJob" class="safe-floating fixed bottom-4 right-4 z-[65] rounded-full bg-blue-600 px-4 py-2 text-sm text-white shadow-lg" @click="task.track(activeJob)">
       {{ activeJob.status === 'cancelling' ? '正在安全终止' : '正在导入' }} · {{ activeJob.percent }}% · 查看进度
     </button>
   </div>
