@@ -4,6 +4,7 @@ import type { MediaItem, MediaType } from '../api/types'
 import { fetchFeed, fetchRandom, getStreamUrl, getPreviewUrl, getThumbnailUrl, toggleFavorite, toggleDelete, toggleDamaged, recheckMedia } from '../api/client'
 import { useSwipe, type SwipeDirection } from '../composables/useSwipe'
 import { useViewerTheme } from '../composables/useTheme'
+import { recordRoamingItem } from '../utils/roamingHistory'
 import { useThumbnailMode } from '../composables/useThumbnailMode'
 import TypeFilter from './TypeFilter.vue'
 import VideoProgress from './VideoProgress.vue'
@@ -715,6 +716,10 @@ const feedbackColor = computed(() => {
 })
 
 const feedbackOpacity = computed(() => Math.min(0.5, Math.abs(offsetX.value) / 200))
+
+watch(() => current.value?.id, id => {
+  if (id) recordRoamingItem(id)
+}, { flush: 'post' })
 
 watch(current, item => {
   failure.value = item?.media_type === 'image' && !getPassiveMediaUrl(item) ? '媒体加载失败，请重试' : ''

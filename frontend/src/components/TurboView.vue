@@ -65,12 +65,6 @@ function cycleColMode() {
   colMode.value = (colMode.value % 6) + 1
 }
 
-function cardBorderClass(item: MediaItem) {
-  if (favoriteIds.value.has(item.id)) return 'ring-2 ring-yellow-400'
-  if (scrolledPastIds.value.has(item.id)) return 'ring-2 ring-red-500'
-  return ''
-}
-
 function onCardClick(e: MouseEvent, item: MediaItem) {
   const target = e.currentTarget as HTMLElement
   const imgEl = target.querySelector('img, video') as HTMLElement | null
@@ -243,16 +237,19 @@ onUnmounted(() => {
             :key="item.id"
             :data-id="item.id"
             :ref="(el: any) => el && observeCard(el as HTMLElement, item.id)"
-            class="overflow-hidden cursor-pointer transition-shadow"
-            :class="[cardBorderClass(item), { 'rounded-lg': colMode !== 1 }]"
+            class="relative overflow-hidden cursor-pointer"
+            :class="{ 'rounded-lg': colMode !== 1 }"
             @click="onCardClick($event, item)"
           >
-            <div class="relative">
-              <MediaImage :item="item" @unavailable="removeUnavailable" />
-              <div v-if="item.media_type === 'video'" class="absolute inset-0 flex items-center justify-center bg-black/20 pointer-events-none">
-                <svg class="w-8 h-8 text-white/70" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z" /></svg>
-              </div>
+            <MediaImage :item="item" @unavailable="removeUnavailable" />
+            <div v-if="item.media_type === 'video'" class="absolute inset-0 flex items-center justify-center bg-black/20 pointer-events-none">
+              <svg class="w-8 h-8 text-white/70" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z" /></svg>
             </div>
+            <div
+              v-if="favoriteIds.has(item.id) || scrolledPastIds.has(item.id)"
+              class="pointer-events-none absolute inset-0 rounded-[inherit] border-[6px]"
+              :class="favoriteIds.has(item.id) ? 'border-yellow-400' : 'border-red-500'"
+            />
           </div>
         </div>
       </div>

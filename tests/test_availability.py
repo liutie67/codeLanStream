@@ -10,6 +10,7 @@ from fastapi import HTTPException
 from sqlalchemy import select, text, update
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
+from app.api.media import MediaIds, media_by_ids
 from app.core import database
 from app.models.availability_job import AvailabilityJob
 from app.models.media import Base, Media, MediaType
@@ -69,6 +70,14 @@ class AvailabilityTests(unittest.IsolatedAsyncioTestCase):
                 await asyncio.sleep(.01)
             return jobs.get_check_job(job_id)
         return await asyncio.wait_for(wait(), 10)
+
+    async def test_media_by_ids_preserves_history_order_and_skips_purged_records(self):
+        first = await self.add('first.jpg')
+        second = await self.add('second.jpg', is_deleted=True)
+        async with self.sessions() as db:
+            items = await media_by_ids(MediaIds(ids=[second, 'purged', first]), db)
+            self.assertEqual([item.id for item in items], [second, first])
+            self.assertTrue(items[0].is_deleted)
 
     async def test_folder_cursor_survives_marking_and_wraps_before_start(self):
         earlier = await self.add('early.jpg', folder=self.source / 'A')

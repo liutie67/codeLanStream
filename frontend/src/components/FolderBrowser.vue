@@ -7,6 +7,7 @@ import { useThumbnailMode } from '../composables/useThumbnailMode'
 import TypeFilter from './TypeFilter.vue'
 import MediaCard from './MediaCard.vue'
 import { useImportTask } from '../composables/useImportTask'
+import RoamingButton from './RoamingButton.vue'
 import RoamingView from './RoamingView.vue'
 import TurboView from './TurboView.vue'
 import { createLatestRequest } from '../utils/latestRequest'
@@ -207,17 +208,7 @@ watch(importTask.revision, async () => {
             </button>
             <template v-if="!showRoots">
               <span class="text-xs text-gray-500 tabular-nums">{{ items.length }} / {{ total }}</span>
-              <button
-                @click="showRoaming = true"
-                :disabled="loading || !!error || !items.length"
-                :class="['w-8 h-8 flex items-center justify-center rounded-full transition-colors shrink-0', isDark ? 'bg-gray-800 text-blue-400 hover:bg-gray-700' : 'bg-gray-200 text-gray-600 hover:bg-gray-300']"
-                title="从当前文件夹开始连续漫游全库"
-                aria-label="漫游当前文件夹"
-              >
-                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-                  <path d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z"/><path d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
-                </svg>
-              </button>
+              <RoamingButton folder :disabled="loading || !!error || !items.length" @start="showRoaming = true" />
               <button
                 v-if="!showTurbo"
                 @click="showTurbo = true"

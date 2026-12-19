@@ -336,12 +336,20 @@ async def list_directories(path: str | None = None):
     return await bounded(enumerate_target())
 
 
-class AvailabilityIds(BaseModel):
+class MediaIds(BaseModel):
     ids: list[str] = Field(min_length=1, max_length=200)
 
 
+@router.post("/by-ids", response_model=list[MediaOut])
+async def media_by_ids(body: MediaIds, db: AsyncSession = Depends(get_db)):
+    """Return current metadata in viewing order, skipping purged records."""
+    rows = await db.scalars(select(Media).where(Media.id.in_(body.ids)))
+    by_id = {row.id: row for row in rows}
+    return [by_id[media_id] for media_id in body.ids if media_id in by_id]
+
+
 @router.post("/manage/availability/probe", response_model=list[MediaOut])
-async def recheck_media(body: AvailabilityIds, db: AsyncSession = Depends(get_db)):
+async def recheck_media(body: MediaIds, db: AsyncSession = Depends(get_db)):
     async def recheck():
         rows = (await db.scalars(select(Media).where(Media.id.in_(body.ids)))).all()
         return [MediaOut.model_validate(row) for row in await check_records(db, [snapshot(row) for row in rows])]
@@ -349,7 +357,7 @@ async def recheck_media(body: AvailabilityIds, db: AsyncSession = Depends(get_db
 
 
 @router.post("/manage/availability/remove-records")
-async def remove_media_records(body: AvailabilityIds, db: AsyncSession = Depends(get_db)):
+async def remove_media_records(body: MediaIds, db: AsyncSession = Depends(get_db)):
     return {"removed_count": await bounded(remove_records(db, body.ids))}
 
 

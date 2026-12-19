@@ -12,6 +12,7 @@ import TypeFilter from '../components/TypeFilter.vue'
 import MediaCard from '../components/MediaCard.vue'
 import VideoPlayer from '../components/VideoPlayer.vue'
 import FolderBrowser from '../components/FolderBrowser.vue'
+import RoamingButton from '../components/RoamingButton.vue'
 import RoamingView from '../components/RoamingView.vue'
 import TurboView from '../components/TurboView.vue'
 import { createPreloadImage, releaseImageElement } from '../utils/mediaResource'
@@ -206,15 +207,7 @@ watch(useImportTask().revision, () => void refresh())
               <path d="M10 4H4a2 2 0 00-2 2v12a2 2 0 002 2h16a2 2 0 002-2V8a2 2 0 00-2-2h-8l-2-2z"/>
             </svg>
           </button>
-          <button
-            @click="showRoaming = true"
-            :class="['w-7 h-7 flex items-center justify-center rounded-full transition-colors shrink-0', isDark ? 'bg-gray-800 text-blue-400 hover:bg-gray-700' : 'bg-gray-200 text-gray-600 hover:bg-gray-300']"
-            title="漫游模式"
-          >
-            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-              <path d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z"/><path d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
-            </svg>
-          </button>
+          <RoamingButton @start="showRoaming = true" />
           <button
             v-if="!showTurbo"
             @click="showTurbo = true"

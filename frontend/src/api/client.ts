@@ -176,6 +176,7 @@ export async function fetchDirectories(path?: string, signal?: AbortSignal): Pro
 }
 
 const postJson = (body: unknown): RequestInit => ({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+export const fetchMediaByIds = (ids: string[], signal?: AbortSignal) => mediaRequest<MediaItem[]>('/by-ids', { ...postJson({ ids }), signal })
 export const recheckMedia = (ids: string[]) => mediaRequest<MediaItem[]>('/manage/availability/probe', postJson({ ids }))
 export const removeMediaRecords = (ids: string[]) => mediaRequest<{ removed_count: number }>('/manage/availability/remove-records', postJson({ ids }))
 export const startAvailabilityCheck = () => mediaRequest<AvailabilityJob>('/manage/availability/check', { method: 'POST' })

@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createRenderer, nextTick, ref, type SetupContext } from 'vue'
 import type { MediaItem } from '../api/types'
 import type { SwipeDirection } from '../composables/useSwipe'
+import { readRoamingHistory, recordRoamingItem } from '../utils/roamingHistory'
 
 const api = vi.hoisted(() => ({ feed: vi.fn(), random: vi.fn(), recheck: vi.fn(), favorite: vi.fn(), delete: vi.fn(), damage: vi.fn() }))
 const swipe = vi.hoisted(() => vi.fn<(direction: SwipeDirection) => Promise<void>>())
@@ -137,6 +138,23 @@ beforeEach(() => {
   vi.stubGlobal('requestAnimationFrame', (callback: () => void) => callback())
 })
 afterEach(() => { app.unmount(); vi.useRealTimers(); vi.unstubAllGlobals() })
+
+describe('roaming history', () => {
+  it('records only the displayed item and moves revisited media to the front', async () => {
+    await mountMedia([photo('a'), clip('b'), photo('c')])
+    expect(readRoamingHistory()).toEqual(['a'])
+    await key('KeyS')
+    expect(readRoamingHistory()).toEqual(['b', 'a'])
+    await key('KeyW')
+    expect(readRoamingHistory()).toEqual(['a', 'b'])
+  })
+
+  it('keeps the newest 100 unique IDs across sessions', async () => {
+    for (let i = 0; i < 100; i++) recordRoamingItem(String(i))
+    await mountMedia([photo('new')])
+    expect(readRoamingHistory()).toEqual(['new', ...Array.from({ length: 99 }, (_, i) => String(99 - i))])
+  })
+})
 
 describe('folder roaming', () => {
   it('wraps before the starting folder and revisits skipped files until marked', async () => {
